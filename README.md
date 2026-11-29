@@ -14,6 +14,8 @@ thumb that gently tilts in the direction of travel. It is designed for
 percentage, leverage and other compact numeric choices, while retaining the
 keyboard interaction and accessibility behaviour of Flutter's `Slider`.
 
+**[Try the live demo](https://ctrlaltdevelop.github.io/diamond_percent_slider/)** — the example app, running in your browser.
+
 ![Diamond sliders at three settings](screenshots/slider.png)
 
 ![The thumb tilts with left and right swipes](screenshots/tilt-on-swipe.gif)

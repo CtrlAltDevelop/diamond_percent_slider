@@ -1,3 +1,9 @@
+## 1.4.1
+
+**Changed**
+
+* The README links the live demo near the top, not only from a badge.
+
 ## 1.4.0
 
 **Added**
