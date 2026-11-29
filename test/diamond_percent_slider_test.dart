@@ -1143,4 +1143,47 @@ void main() {
       );
     });
   });
+
+  testWidgets('showEndLabelsOnly labels just the first and last node', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(
+      host(
+        DiamondPercentSlider(
+          value: 50,
+          showLabels: true,
+          showEndLabelsOnly: true,
+          onChanged: (_) {},
+        ),
+      ),
+    );
+
+    expect(find.text('0%'), findsOneWidget);
+    expect(find.text('100%'), findsOneWidget);
+    expect(find.text('50%'), findsNothing);
+  });
+
+  testWidgets('scale labels are not re-formatted while the value moves', (
+    WidgetTester tester,
+  ) async {
+    int calls = 0;
+    String format(int v) {
+      calls++;
+      return '$v';
+    }
+
+    Widget build(int value) => host(
+      DiamondPercentSlider(
+        value: value,
+        showLabels: true,
+        labelFormatter: format,
+        indicatorFormatter: (int v) => '$v',
+        onChanged: (_) {},
+      ),
+    );
+    await tester.pumpWidget(build(10));
+    expect(calls, 5);
+    await tester.pumpWidget(build(20));
+    expect(calls, 5);
+  });
 }

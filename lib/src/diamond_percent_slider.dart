@@ -60,6 +60,7 @@ class DiamondPercentSlider extends StatefulWidget {
     this.enabled = true,
     this.enableFeedback = true,
     this.showLabels = false,
+    this.showEndLabelsOnly = false,
     this.showValueIndicator,
     this.labelFormatter,
     this.indicatorFormatter,
@@ -124,6 +125,12 @@ class DiamondPercentSlider extends StatefulWidget {
   /// labels can meet. [nodes] is the dial for that: only the host knows how
   /// much room the slider has.
   final bool showLabels;
+
+  /// Whether only the first and last node are labelled, with [min] and [max].
+  ///
+  /// For a slider too narrow for every label, or a scale whose middle needs no
+  /// naming. Has no effect unless [showLabels] is set.
+  final bool showEndLabelsOnly;
 
   /// When the bubble above the thumb is shown, as on [Slider]. Defaults to
   /// while the thumb is being dragged; [ShowValueIndicator.alwaysVisible] keeps
@@ -435,6 +442,7 @@ class _DiamondPercentSliderState extends State<DiamondPercentSlider> {
             min: widget.min,
             max: widget.max,
             formatter: _label,
+            endsOnly: widget.showEndLabelsOnly,
             style: labelStyle,
             startInset: trackInset + (padding?.start ?? 0),
             endInset: trackInset + (padding?.end ?? 0),
@@ -464,12 +472,13 @@ EdgeInsetsDirectional _asDirectional(
       );
 
 /// The values of the scale's nodes, laid out under their diamonds.
-class _ScaleLabels extends StatelessWidget {
+class _ScaleLabels extends StatefulWidget {
   const _ScaleLabels({
     required this.nodes,
     required this.min,
     required this.max,
     required this.formatter,
+    required this.endsOnly,
     required this.style,
     required this.startInset,
     required this.endInset,
@@ -479,45 +488,82 @@ class _ScaleLabels extends StatelessWidget {
   final int min;
   final int max;
   final DiamondSliderLabelFormatter formatter;
+  final bool endsOnly;
   final TextStyle style;
   final double startInset;
   final double endInset;
 
   @override
-  Widget build(BuildContext context) {
-    final List<String> labels = <String>[
-      for (int i = 0; i < nodes; i++)
-        formatter(
-          DiamondPercentSlider.valueAtNode(
-            index: i,
-            nodes: nodes,
-            min: min,
-            max: max,
-          ),
-        ),
-    ];
+  State<_ScaleLabels> createState() => _ScaleLabelsState();
+}
 
-    // Every label is positioned, so the row needs a height of its own. Measured
-    // rather than guessed, so it follows the style and the text scale — and
-    // measured across all of them, since a formatter is free to return labels
+class _ScaleLabelsState extends State<_ScaleLabels> {
+  // The slider rebuilds on every step of a drag, but the labels depend on none
+  // of that — so they and their measured height are kept until an input that
+  // matters changes, rather than re-laid-out each frame.
+  Map<int, String> _labels = const <int, String>{};
+  double _height = 0;
+  Object? _key;
+
+  bool _shown(int i) => !widget.endsOnly || i == 0 || i == widget.nodes - 1;
+
+  void _refresh(BuildContext context) {
+    final TextDirection direction = Directionality.of(context);
+    final TextScaler scaler = MediaQuery.textScalerOf(context);
+    final Object key = (
+      widget.nodes,
+      widget.min,
+      widget.max,
+      widget.formatter,
+      widget.endsOnly,
+      widget.style,
+      direction,
+      scaler,
+    );
+    if (key == _key) return;
+    _key = key;
+    _labels = <int, String>{
+      for (int i = 0; i < widget.nodes; i++)
+        if (_shown(i))
+          i: widget.formatter(
+            DiamondPercentSlider.valueAtNode(
+              index: i,
+              nodes: widget.nodes,
+              min: widget.min,
+              max: widget.max,
+            ),
+          ),
+    };
+    // Every label is positioned, so the row needs a height of its own.
+    // Measured across all of them, since a formatter is free to return labels
     // of differing heights (mixed scripts, a superscript, an emoji).
     double height = 0;
-    for (final String label in labels) {
+    for (final String label in _labels.values) {
       final TextPainter probe = TextPainter(
-        text: TextSpan(text: label, style: style),
-        textDirection: Directionality.of(context),
-        textScaler: MediaQuery.textScalerOf(context),
+        text: TextSpan(text: label, style: widget.style),
+        textDirection: direction,
+        textScaler: scaler,
         maxLines: 1,
       )..layout();
       if (probe.height > height) height = probe.height;
       probe.dispose();
     }
+    _height = height;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    _refresh(context);
+    final double height = _height;
 
     // Decoration: the slider itself announces its value, and a screen reader
     // reading the scale out as well would only be in the way.
     return ExcludeSemantics(
       child: Padding(
-        padding: EdgeInsetsDirectional.only(start: startInset, end: endInset),
+        padding: EdgeInsetsDirectional.only(
+          start: widget.startInset,
+          end: widget.endInset,
+        ),
         child: LayoutBuilder(
           builder: (BuildContext context, BoxConstraints constraints) {
             final double width = constraints.maxWidth;
@@ -529,18 +575,18 @@ class _ScaleLabels extends StatelessWidget {
                 // each hangs over the padding this widget sits inside.
                 clipBehavior: Clip.none,
                 children: <Widget>[
-                  for (int i = 0; i < nodes; i++)
+                  for (final MapEntry<int, String> label in _labels.entries)
                     // Directional, not `left`: under RTL the slider puts min
                     // on the right, and the labels have to follow the values
                     // rather than the pixels.
                     PositionedDirectional(
-                      start: width * i / (nodes - 1),
+                      start: width * label.key / (widget.nodes - 1),
                       top: 0,
                       child: FractionalTranslation(
                         translation: const Offset(-0.5, 0),
                         child: Text(
-                          labels[i],
-                          style: style,
+                          label.value,
+                          style: widget.style,
                           maxLines: 1,
                           softWrap: false,
                         ),
