@@ -3,8 +3,11 @@
 [![pub package](https://img.shields.io/pub/v/diamond_percent_slider.svg)](https://pub.dev/packages/diamond_percent_slider)
 [![pub points](https://img.shields.io/pub/points/diamond_percent_slider)](https://pub.dev/packages/diamond_percent_slider/score)
 [![CI](https://github.com/CtrlAltDevelop/diamond_percent_slider/actions/workflows/ci.yml/badge.svg)](https://github.com/CtrlAltDevelop/diamond_percent_slider/actions/workflows/ci.yml)
-[![license: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/CtrlAltDevelop/diamond_percent_slider/blob/main/LICENSE)
+[![license: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](https://github.com/CtrlAltDevelop/diamond_percent_slider/blob/main/LICENSE)
 [![live demo](https://img.shields.io/badge/demo-live-brightgreen)](https://ctrlaltdevelop.github.io/diamond_percent_slider/)
+[![Dart](https://img.shields.io/badge/Dart-%5E3.12-0175C2.svg?logo=dart)](https://dart.dev)
+[![Flutter](https://img.shields.io/badge/Flutter-%E2%89%A53.44-02569B.svg?logo=flutter)](https://flutter.dev)
+[![last commit](https://img.shields.io/github/last-commit/CtrlAltDevelop/diamond_percent_slider.svg)](https://github.com/CtrlAltDevelop/diamond_percent_slider/commits)
 
 A Material-style integer slider with a diamond track, diamond ticks and a
 thumb that gently tilts in the direction of travel. It is designed for
@@ -58,6 +61,8 @@ DiamondPercentSlider(
   onChanged: (value) => setState(() => leverage = value),
 )
 ```
+
+On a narrow slider, `showEndLabelsOnly: true` labels just the two ends.
 
 `step`, `nodes` and the per-instance colours cover the rest of the shape of the
 control, including a disabled slider, which dims its labels along with it:
@@ -146,4 +151,4 @@ Issues and contributions are welcome in the package repository.
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+AGPL-3.0-only — see [LICENSE](LICENSE).

@@ -1,3 +1,18 @@
+## 1.4.0
+
+**Added**
+
+* `showEndLabelsOnly`: label just the first and last node (`min` and `max`),
+  for a slider too narrow for every label. Needs `showLabels`.
+* The package is now licensed AGPL-3.0-only.
+
+**Changed**
+
+* Scale labels, and the height measured for them, are cached and no longer
+  re-formatted and re-laid-out on every step of a drag. They are recomputed
+  only when the range, node count, formatter, label style, text scale or text
+  direction changes.
+
 ## 1.3.0
 
 **Fixed**
