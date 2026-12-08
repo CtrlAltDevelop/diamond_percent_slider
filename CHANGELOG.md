@@ -1,3 +1,7 @@
+## 1.4.2
+
+- Licensed under BSD-3-Clause. Requires a newer Dart SDK and Flutter; dependencies upgraded. No change to the public API.
+
 ## 1.4.1
 
 **Changed**
