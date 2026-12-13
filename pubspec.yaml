@@ -15,8 +15,8 @@ topics:
   - trading
 
 environment:
-  sdk: ^3.14.0
-  flutter: ">=3.50.0"
+  sdk: ^3.14.3
+  flutter: ">=3.50.3"
 
 dependencies:
   flutter:
@@ -41,3 +41,7 @@ screenshots:
   - description: >-
       The default colours in a dark theme.
     path: screenshots/dark.png
+
+dependency_overrides:
+  material_color_utilities: ^0.13.1
+  test_api: ^0.7.16
