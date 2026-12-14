@@ -34,6 +34,7 @@ keyboard interaction and accessibility behaviour of Flutter's `Slider`.
   `showValueIndicator`.
 * `snapToNodes` settles the thumb on the nearest scale node on release, and
   `nodeFeedback` plays a stronger haptic when the value lands on one.
+* `DiamondSliderController` animates the value from code with `animateTo`.
 * `pageStep` adds PageUp/PageDown keys; `semanticLabel` names the slider for
   screen readers.
 * `DiamondRangeSlider`, a two-thumb range version of the same scale.
