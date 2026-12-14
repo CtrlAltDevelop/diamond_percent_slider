@@ -73,11 +73,6 @@ class DiamondSliderTrackShape extends SliderTrackShape
   /// The thickness of the line joining the diamonds.
   final double thickness;
 
-  /// Rounding slack, so a node sitting exactly under the thumb counts as
-  /// reached rather than falling on the wrong side of a floating-point
-  /// comparison.
-  static const double _epsilon = 0.5;
-
   @override
   void paint(
     PaintingContext context,
@@ -101,61 +96,79 @@ class DiamondSliderTrackShape extends SliderTrackShape
     );
     if (track.width <= 0) return;
 
-    final Canvas canvas = context.canvas;
-    final double cy = track.center.dy;
-
     // Everything between the near edge and the thumb is filled. Which edge is
     // near depends on the text direction, and the framework has already put
     // the thumb on the correct side for it.
-    final double activeStart = textDirection == TextDirection.ltr
-        ? track.left
-        : thumbCenter.dx;
-    final double activeEnd = textDirection == TextDirection.ltr
-        ? thumbCenter.dx
-        : track.right;
+    paintDiamondScale(
+      context.canvas,
+      track,
+      nodes: nodes,
+      nodeSize: nodeSize,
+      thickness: thickness,
+      activeColor: activeColor,
+      inactiveColor: inactiveColor,
+      activeStart: textDirection == TextDirection.ltr
+          ? track.left
+          : thumbCenter.dx,
+      activeEnd: textDirection == TextDirection.ltr
+          ? thumbCenter.dx
+          : track.right,
+    );
+  }
+}
 
-    final Paint activeLine = Paint()
-      ..color = activeColor
-      ..strokeWidth = thickness
-      ..strokeCap = StrokeCap.butt
-      ..style = PaintingStyle.stroke;
-    final Paint inactiveLine = Paint()
-      ..color = inactiveColor
-      ..strokeWidth = thickness
-      ..strokeCap = StrokeCap.butt
-      ..style = PaintingStyle.stroke;
-    final Paint activeFill = Paint()..color = activeColor;
-    final Paint inactiveFill = Paint()..color = inactiveColor;
+/// Paints the joined diamonds of a scale across [track], filled between
+/// [activeStart] and [activeEnd]. Shared by the single and range tracks.
+void paintDiamondScale(
+  Canvas canvas,
+  Rect track, {
+  required int nodes,
+  required double nodeSize,
+  required double thickness,
+  required Color activeColor,
+  required Color inactiveColor,
+  required double activeStart,
+  required double activeEnd,
+}) {
+  // Rounding slack, so a node sitting exactly under the thumb counts as
+  // reached rather than falling on the wrong side of a float comparison.
+  const double epsilon = 0.5;
+  final double cy = track.center.dy;
+  final Paint activeLine = Paint()
+    ..color = activeColor
+    ..strokeWidth = thickness
+    ..strokeCap = StrokeCap.butt
+    ..style = PaintingStyle.stroke;
+  final Paint inactiveLine = Paint()
+    ..color = inactiveColor
+    ..strokeWidth = thickness
+    ..strokeCap = StrokeCap.butt
+    ..style = PaintingStyle.stroke;
+  final Paint activeFill = Paint()..color = activeColor;
+  final Paint inactiveFill = Paint()..color = inactiveColor;
 
-    void line(double from, double to, Paint paint) {
-      if (to - from <= 0) return;
-      canvas.drawLine(Offset(from, cy), Offset(to, cy), paint);
-    }
+  void line(double from, double to, Paint paint) {
+    if (to - from <= 0) return;
+    canvas.drawLine(Offset(from, cy), Offset(to, cy), paint);
+  }
 
-    final double spacing = track.width / (nodes - 1);
+  final double spacing = track.width / (nodes - 1);
 
-    for (int i = 0; i < nodes - 1; i++) {
-      final double start = track.left + i * spacing;
-      final double end = track.left + (i + 1) * spacing;
-      // Split into at most three runs, so a segment straddling the thumb is
-      // part filled and part not.
-      line(start, math.min(end, activeStart), inactiveLine);
-      line(math.max(start, activeStart), math.min(end, activeEnd), activeLine);
-      line(math.max(start, activeEnd), end, inactiveLine);
-    }
+  for (int i = 0; i < nodes - 1; i++) {
+    final double start = track.left + i * spacing;
+    final double end = track.left + (i + 1) * spacing;
+    // Split into at most three runs, so a segment straddling the thumb is
+    // part filled and part not.
+    line(start, math.min(end, activeStart), inactiveLine);
+    line(math.max(start, activeStart), math.min(end, activeEnd), activeLine);
+    line(math.max(start, activeEnd), end, inactiveLine);
+  }
 
-    for (int i = 0; i < nodes; i++) {
-      final double cx = track.left + i * spacing;
-      final bool reached =
-          cx >= activeStart - _epsilon && cx <= activeEnd + _epsilon;
-      _drawDiamond(
-        canvas,
-        cx,
-        cy,
-        nodeSize,
-        reached ? activeFill : inactiveFill,
-      );
-    }
+  for (int i = 0; i < nodes; i++) {
+    final double cx = track.left + i * spacing;
+    final bool reached =
+        cx >= activeStart - epsilon && cx <= activeEnd + epsilon;
+    _drawDiamond(canvas, cx, cy, nodeSize, reached ? activeFill : inactiveFill);
   }
 }
 
