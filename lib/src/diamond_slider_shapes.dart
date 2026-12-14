@@ -2,15 +2,21 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
-/// A diamond centred on ([cx], [cy]), [size] across.
-Path _diamond(double cx, double cy, double size) {
-  final double half = size / 2;
-  return Path()
-    ..moveTo(cx, cy - half)
-    ..lineTo(cx + half, cy)
-    ..lineTo(cx, cy + half)
-    ..lineTo(cx - half, cy)
-    ..close();
+import 'diamond_path.dart';
+
+/// Draws the cached diamond of [size] centred on ([cx], [cy]).
+void _drawDiamond(
+  Canvas canvas,
+  double cx,
+  double cy,
+  double size,
+  Paint paint,
+) {
+  canvas
+    ..save()
+    ..translate(cx, cy)
+    ..drawPath(diamondPathOfSize(size), paint)
+    ..restore();
 }
 
 /// A slider track drawn as a row of diamonds joined by a line, filled up to
@@ -142,8 +148,11 @@ class DiamondSliderTrackShape extends SliderTrackShape
       final double cx = track.left + i * spacing;
       final bool reached =
           cx >= activeStart - _epsilon && cx <= activeEnd + _epsilon;
-      canvas.drawPath(
-        _diamond(cx, cy, nodeSize),
+      _drawDiamond(
+        canvas,
+        cx,
+        cy,
+        nodeSize,
         reached ? activeFill : inactiveFill,
       );
     }
@@ -203,7 +212,7 @@ class DiamondSliderThumbShape extends SliderComponentShape {
     // The outline straddles the path, so the diamond is inset by half its
     // width — otherwise a thick border grows the thumb past its stated size.
     final double drawn = size - borderWidth;
-    final Path path = _diamond(0, 0, drawn <= 0 ? size : drawn);
+    final Path path = diamondPathOfSize(drawn <= 0 ? size : drawn);
 
     canvas
       ..save()
@@ -256,8 +265,11 @@ class DiamondSliderTickMarkShape extends SliderTickMarkShape {
     required Offset thumbCenter,
     required bool isEnabled,
     required TextDirection textDirection,
-  }) => context.canvas.drawPath(
-    _diamond(center.dx, center.dy, size),
+  }) => _drawDiamond(
+    context.canvas,
+    center.dx,
+    center.dy,
+    size,
     Paint()..color = color,
   );
 }
