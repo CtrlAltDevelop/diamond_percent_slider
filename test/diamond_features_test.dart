@@ -61,9 +61,7 @@ void main() {
     testWidgets('does nothing extra when off', (tester) async {
       final List<int> seen = <int>[];
       await tester.pumpWidget(
-        host(
-          DiamondPercentSlider(value: 0, onChanged: seen.add),
-        ),
+        host(DiamondPercentSlider(value: 0, onChanged: seen.add)),
       );
       final Rect box = tester.getRect(find.byType(Slider));
       final TestGesture g = await tester.startGesture(
@@ -138,6 +136,7 @@ void main() {
       await tester.pump();
       expect(value, 70);
       await tester.sendKeyEvent(LogicalKeyboardKey.pageDown);
+      await tester.pump();
       await tester.sendKeyEvent(LogicalKeyboardKey.pageDown);
       await tester.pump();
       expect(value, 30);
@@ -220,7 +219,9 @@ void main() {
       final TestGesture g = await tester.startGesture(
         Offset(box.left + 24 + (box.width - 48) * 0.2, box.center.dy),
       );
-      await g.moveTo(Offset(box.left + 24 + (box.width - 48) * 0.4, box.center.dy));
+      await g.moveTo(
+        Offset(box.left + 24 + (box.width - 48) * 0.4, box.center.dy),
+      );
       await g.up();
       await tester.pumpAndSettle();
       expect(start, greaterThan(30));
@@ -249,7 +250,9 @@ void main() {
       final TestGesture g = await tester.startGesture(
         Offset(box.left + 24 + (box.width - 48) * 0.4, box.center.dy),
       );
-      await g.moveTo(Offset(box.left + 24 + (box.width - 48) * 0.9, box.center.dy));
+      await g.moveTo(
+        Offset(box.left + 24 + (box.width - 48) * 0.9, box.center.dy),
+      );
       await g.up();
       await tester.pumpAndSettle();
       expect(start % 10, 0);
@@ -261,8 +264,10 @@ void main() {
       await tester.pumpWidget(
         host(const DiamondRangeSlider(start: 10, end: 90, onChanged: null)),
       );
-      expect(tester.widget<RangeSlider>(find.byType(RangeSlider)).onChanged,
-          isNull);
+      expect(
+        tester.widget<RangeSlider>(find.byType(RangeSlider)).onChanged,
+        isNull,
+      );
     });
 
     testWidgets('formats a value bubble and semantics', (tester) async {
