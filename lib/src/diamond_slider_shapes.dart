@@ -54,6 +54,7 @@ class DiamondSliderTrackShape extends SliderTrackShape
     required this.inactiveColor,
     this.nodeSize = 8,
     this.thickness = 2,
+    this.activeGradient,
   }) : assert(nodes >= 2, 'a scale needs at least its two ends'),
        assert(nodeSize > 0),
        assert(thickness > 0);
@@ -72,6 +73,11 @@ class DiamondSliderTrackShape extends SliderTrackShape
 
   /// The thickness of the line joining the diamonds.
   final double thickness;
+
+  /// Paints the filled part of the line and its reached nodes with this
+  /// gradient, laid across the whole track, instead of [activeColor]. The
+  /// gradient is mirrored under right-to-left text.
+  final Gradient? activeGradient;
 
   @override
   void paint(
@@ -107,6 +113,8 @@ class DiamondSliderTrackShape extends SliderTrackShape
       thickness: thickness,
       activeColor: activeColor,
       inactiveColor: inactiveColor,
+      activeGradient: activeGradient,
+      textDirection: textDirection,
       activeStart: textDirection == TextDirection.ltr
           ? track.left
           : thumbCenter.dx,
@@ -129,6 +137,8 @@ void paintDiamondScale(
   required Color inactiveColor,
   required double activeStart,
   required double activeEnd,
+  Gradient? activeGradient,
+  TextDirection textDirection = TextDirection.ltr,
 }) {
   // Rounding slack, so a node sitting exactly under the thumb counts as
   // reached rather than falling on the wrong side of a float comparison.
@@ -145,6 +155,14 @@ void paintDiamondScale(
     ..strokeCap = StrokeCap.butt
     ..style = PaintingStyle.stroke;
   final Paint activeFill = Paint()..color = activeColor;
+  if (activeGradient != null) {
+    final Shader shader = activeGradient.createShader(
+      track,
+      textDirection: textDirection,
+    );
+    activeLine.shader = shader;
+    activeFill.shader = shader;
+  }
   final Paint inactiveFill = Paint()..color = inactiveColor;
 
   void line(double from, double to, Paint paint) {

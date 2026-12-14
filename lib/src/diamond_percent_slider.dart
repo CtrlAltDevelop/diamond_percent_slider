@@ -82,6 +82,7 @@ class DiamondPercentSlider extends StatefulWidget {
     this.allowedInteraction,
     this.padding,
     this.activeColor,
+    this.activeGradient,
     this.inactiveColor,
     this.thumbColor,
     this.thumbBorderColor,
@@ -212,6 +213,11 @@ class DiamondPercentSlider extends StatefulWidget {
 
   /// Overrides the theme's active colour for this slider alone.
   final Color? activeColor;
+
+  /// Paints the filled part of the track, and the nodes it has reached, with
+  /// this gradient laid across the whole track, in place of [activeColor].
+  /// Ignored while the slider is disabled.
+  final Gradient? activeGradient;
 
   /// Overrides the theme's inactive colour for this slider alone.
   final Color? inactiveColor;
@@ -404,6 +410,7 @@ class _DiamondPercentSliderState extends State<DiamondPercentSlider> {
         inactiveColor: inactive,
         nodeSize: theme.nodeSize,
         thickness: theme.trackThickness,
+        activeGradient: _interactive ? widget.activeGradient : null,
       ),
       overlayShape: RoundSliderOverlayShape(overlayRadius: theme.overlayRadius),
       // The scale already shows every node it means to; a mark per division on
