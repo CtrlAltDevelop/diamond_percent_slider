@@ -31,5 +31,6 @@ library;
 
 export 'src/diamond_percent_slider.dart';
 export 'src/diamond_range_slider.dart';
+export 'src/diamond_slider_controller.dart';
 export 'src/diamond_slider_shapes.dart';
 export 'src/diamond_slider_theme.dart';

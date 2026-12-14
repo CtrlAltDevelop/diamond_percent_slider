@@ -1,6 +1,7 @@
 import 'package:flutter/services.dart' show HapticFeedback, LogicalKeyboardKey;
 import 'package:material_ui/material_ui.dart';
 
+import 'diamond_slider_controller.dart';
 import 'diamond_slider_shapes.dart';
 import 'diamond_slider_theme.dart';
 
@@ -76,6 +77,7 @@ class DiamondPercentSlider extends StatefulWidget {
     this.semanticFormatter,
     this.onChangeStart,
     this.onChangeEnd,
+    this.controller,
     this.focusNode,
     this.autofocus = false,
     this.mouseCursor,
@@ -192,6 +194,10 @@ class DiamondPercentSlider extends StatefulWidget {
   /// Called with the value the drag ended on.
   final ValueChanged<int>? onChangeEnd;
 
+  /// Lets the host animate the value from code with
+  /// [DiamondSliderController.animateTo].
+  final DiamondSliderController? controller;
+
   /// The focus node for keyboard control.
   final FocusNode? focusNode;
 
@@ -255,7 +261,13 @@ class DiamondPercentSlider extends StatefulWidget {
   State<DiamondPercentSlider> createState() => _DiamondPercentSliderState();
 }
 
-class _DiamondPercentSliderState extends State<DiamondPercentSlider> {
+class _DiamondPercentSliderState extends State<DiamondPercentSlider>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _glide = AnimationController(vsync: this);
+  int _glideFrom = 0;
+  int _glideTo = 0;
+  Curve _glideCurve = Curves.linear;
+
   /// -1, 0 or 1: which way the *value* is moving, before the angle and the
   /// text direction are applied. Held as a value direction rather than a
   /// screen direction so it survives a `Directionality` change mid-drag.
@@ -320,6 +332,38 @@ class _DiamondPercentSliderState extends State<DiamondPercentSlider> {
     _moveTo(_snap(target.toDouble()));
   }
 
+  Future<void> _animateTo(int target, Duration duration, Curve curve) {
+    _glide.stop();
+    if (!_interactive) return Future<void>.value();
+    _glideFrom = _clampedValue;
+    _glideTo = _snap(target.toDouble());
+    _glideCurve = curve;
+    _glide.duration = duration;
+    return _glide.forward(from: 0).whenComplete(() => _lean(0));
+  }
+
+  void _glideTick() {
+    final double t = _glideCurve.transform(_glide.value);
+    final int next = _snap(_glideFrom + (_glideTo - _glideFrom) * t);
+    if (next == _clampedValue) return;
+    _lean(next > _clampedValue ? 1 : -1);
+    widget.onChanged?.call(next);
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _glide.addListener(_glideTick);
+    widget.controller?.attach(_animateTo);
+  }
+
+  @override
+  void dispose() {
+    widget.controller?.detach();
+    _glide.dispose();
+    super.dispose();
+  }
+
   void _lean(double direction) {
     if (_tilt == direction) return;
     setState(() => _tilt = direction);
@@ -328,12 +372,19 @@ class _DiamondPercentSliderState extends State<DiamondPercentSlider> {
   @override
   void didUpdateWidget(DiamondPercentSlider oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller != widget.controller) {
+      oldWidget.controller?.detach();
+      widget.controller?.attach(_animateTo);
+    }
     // Disabled mid-drag, the Slider never reports the end of it, so the thumb
     // would stay leaning on a greyed-out slider.
     if (!_interactive) _tilt = 0;
   }
 
-  void _handleChangeStart(double raw) => widget.onChangeStart?.call(_snap(raw));
+  void _handleChangeStart(double raw) {
+    _glide.stop();
+    widget.onChangeStart?.call(_snap(raw));
+  }
 
   void _handleChangeEnd(double raw) {
     _lean(0);
