@@ -8,6 +8,10 @@ import 'diamond_slider_theme.dart';
 /// the bubble above the thumb.
 typedef DiamondSliderLabelFormatter = String Function(int value);
 
+/// Builds the widget shown under scale node [index], whose value is [value].
+typedef DiamondNodeLabelBuilder =
+    Widget Function(BuildContext context, int index, int value);
+
 /// An integer slider on a scale of diamonds, with a diamond thumb that leans
 /// the way it is dragged and a bubble showing the value while it moves.
 ///
@@ -67,6 +71,7 @@ class DiamondPercentSlider extends StatefulWidget {
     this.showEndLabelsOnly = false,
     this.showValueIndicator,
     this.labelFormatter,
+    this.nodeLabelBuilder,
     this.indicatorFormatter,
     this.semanticFormatter,
     this.onChangeStart,
@@ -165,6 +170,12 @@ class DiamondPercentSlider extends StatefulWidget {
   /// sign. Pass a formatter for localised digits or separators, e.g. one built
   /// on `intl`'s `NumberFormat` in the host app.
   final DiamondSliderLabelFormatter? labelFormatter;
+
+  /// Builds each node's label as a widget — an icon, a two-line label, a
+  /// coloured chip — instead of the formatted text. Replaces [labelFormatter]
+  /// for the scale; the bubble still uses it. Needs [showLabels], and honours
+  /// [showEndLabelsOnly]. The row is as tall as its tallest widget.
+  final DiamondNodeLabelBuilder? nodeLabelBuilder;
 
   /// Formats the bubble above the thumb, when it should read differently from
   /// the scale labels.
@@ -503,6 +514,7 @@ class _DiamondPercentSliderState extends State<DiamondPercentSlider> {
               max: widget.max,
               formatter: _label,
               endsOnly: widget.showEndLabelsOnly,
+              builder: widget.nodeLabelBuilder,
               style: labelStyle,
               startInset: trackInset + (padding?.start ?? 0),
               endInset: trackInset + (padding?.end ?? 0),
@@ -556,6 +568,7 @@ class _ScaleLabels extends StatefulWidget {
     required this.max,
     required this.formatter,
     required this.endsOnly,
+    required this.builder,
     required this.style,
     required this.startInset,
     required this.endInset,
@@ -566,6 +579,7 @@ class _ScaleLabels extends StatefulWidget {
   final int max;
   final DiamondSliderLabelFormatter formatter;
   final bool endsOnly;
+  final DiamondNodeLabelBuilder? builder;
   final TextStyle style;
   final double startInset;
   final double endInset;
@@ -628,8 +642,55 @@ class _ScaleLabelsState extends State<_ScaleLabels> {
     _height = height;
   }
 
+  Widget _built(BuildContext context) {
+    final bool rtl = Directionality.of(context) == TextDirection.rtl;
+    return ExcludeSemantics(
+      child: Padding(
+        padding: EdgeInsetsDirectional.only(
+          start: widget.startInset,
+          end: widget.endInset,
+        ),
+        // The Stack is as tall as its tallest child, so the row needs no
+        // measuring; each Align puts its child's start at the node's share of
+        // the free width, and the translation moves it back by the rest of the
+        // way to being centred on the node.
+        child: Stack(
+          clipBehavior: Clip.none,
+          children: <Widget>[
+            for (int i = 0; i < widget.nodes; i++)
+              if (_shown(i))
+                Align(
+                  alignment: AlignmentDirectional(
+                    2 * i / (widget.nodes - 1) - 1,
+                    -1,
+                  ),
+                  heightFactor: 1,
+                  child: FractionalTranslation(
+                    translation: Offset(
+                      (rtl ? -1 : 1) * (i / (widget.nodes - 1) - 0.5),
+                      0,
+                    ),
+                    child: widget.builder!(
+                      context,
+                      i,
+                      DiamondPercentSlider.valueAtNode(
+                        index: i,
+                        nodes: widget.nodes,
+                        min: widget.min,
+                        max: widget.max,
+                      ),
+                    ),
+                  ),
+                ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    if (widget.builder != null) return _built(context);
     _refresh(context);
     final double height = _height;
 
