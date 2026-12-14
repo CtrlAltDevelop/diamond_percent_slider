@@ -3,7 +3,7 @@ description: >-
   An integer slider on a scale of diamonds, with a thumb that leans the way it
   is dragged and a bubble showing the value while it moves.
 version: 1.4.2
-homepage: https://github.com/CtrlAltDevelop
+homepage: https://github.com/CtrlAltDevelop/diamond_percent_slider
 repository: https://github.com/CtrlAltDevelop/diamond_percent_slider
 documentation: https://ctrlaltdevelop.github.io/diamond_percent_slider/
 issue_tracker: https://github.com/CtrlAltDevelop/diamond_percent_slider/issues
@@ -15,8 +15,7 @@ topics:
   - trading
 
 environment:
-  sdk: ^3.14.3
-  flutter: ">=3.50.3"
+  sdk: ^3.12.0
 
 dependencies:
   flutter:
@@ -41,7 +40,3 @@ screenshots:
   - description: >-
       The default colours in a dark theme.
     path: screenshots/dark.png
-
-dependency_overrides:
-  material_color_utilities: ^0.13.1
-  test_api: ^0.7.16
