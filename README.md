@@ -1,5 +1,7 @@
 # diamond_percent_slider
 
+**[Try the live demo →](https://ctrlaltdevelop.github.io/diamond_percent_slider/)** — the example app, running in your browser.
+
 [![pub package](https://img.shields.io/pub/v/diamond_percent_slider.svg)](https://pub.dev/packages/diamond_percent_slider)
 [![pub points](https://img.shields.io/pub/points/diamond_percent_slider)](https://pub.dev/packages/diamond_percent_slider/score)
 [![CI](https://github.com/CtrlAltDevelop/diamond_percent_slider/actions/workflows/ci.yml/badge.svg)](https://github.com/CtrlAltDevelop/diamond_percent_slider/actions/workflows/ci.yml)
@@ -13,8 +15,6 @@ A Material-style integer slider with a diamond track, diamond ticks and a
 thumb that gently tilts in the direction of travel. It is designed for
 percentage, leverage and other compact numeric choices, while retaining the
 keyboard interaction and accessibility behaviour of Flutter's `Slider`.
-
-**[Try the live demo](https://ctrlaltdevelop.github.io/diamond_percent_slider/)** — the example app, running in your browser.
 
 ![Diamond sliders at three settings](screenshots/slider.png)
 
