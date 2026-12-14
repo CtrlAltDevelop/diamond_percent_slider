@@ -2,8 +2,8 @@ name: diamond_percent_slider
 description: >-
   An integer slider on a scale of diamonds, with a thumb that leans the way it
   is dragged and a bubble showing the value while it moves.
-version: 1.4.2
-homepage: https://github.com/CtrlAltDevelop
+version: 1.5.0
+homepage: https://github.com/CtrlAltDevelop/diamond_percent_slider
 repository: https://github.com/CtrlAltDevelop/diamond_percent_slider
 documentation: https://ctrlaltdevelop.github.io/diamond_percent_slider/
 issue_tracker: https://github.com/CtrlAltDevelop/diamond_percent_slider/issues
@@ -15,8 +15,7 @@ topics:
   - trading
 
 environment:
-  sdk: ^3.14.0
-  flutter: ">=3.50.0"
+  sdk: ^3.12.0
 
 dependencies:
   flutter:

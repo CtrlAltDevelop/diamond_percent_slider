@@ -1,12 +1,17 @@
-import 'package:flutter/services.dart' show HapticFeedback;
+import 'package:flutter/services.dart' show HapticFeedback, LogicalKeyboardKey;
 import 'package:material_ui/material_ui.dart';
 
+import 'diamond_slider_controller.dart';
 import 'diamond_slider_shapes.dart';
 import 'diamond_slider_theme.dart';
 
 /// Formats an integer value for display — on the scale under the track, or in
 /// the bubble above the thumb.
 typedef DiamondSliderLabelFormatter = String Function(int value);
+
+/// Builds the widget shown under scale node [index], whose value is [value].
+typedef DiamondNodeLabelBuilder =
+    Widget Function(BuildContext context, int index, int value);
 
 /// An integer slider on a scale of diamonds, with a diamond thumb that leans
 /// the way it is dragged and a bubble showing the value while it moves.
@@ -59,20 +64,27 @@ class DiamondPercentSlider extends StatefulWidget {
     this.nodes = 5,
     this.enabled = true,
     this.enableFeedback = true,
+    this.nodeFeedback = false,
+    this.snapToNodes = false,
+    this.pageStep,
+    this.semanticLabel,
     this.showLabels = false,
     this.showEndLabelsOnly = false,
     this.showValueIndicator,
     this.labelFormatter,
+    this.nodeLabelBuilder,
     this.indicatorFormatter,
     this.semanticFormatter,
     this.onChangeStart,
     this.onChangeEnd,
+    this.controller,
     this.focusNode,
     this.autofocus = false,
     this.mouseCursor,
     this.allowedInteraction,
     this.padding,
     this.activeColor,
+    this.activeGradient,
     this.inactiveColor,
     this.thumbColor,
     this.thumbBorderColor,
@@ -82,6 +94,7 @@ class DiamondPercentSlider extends StatefulWidget {
   }) : assert(max > min, 'max has to be above min'),
        assert(step > 0, 'step has to be positive'),
        assert(nodes >= 2, 'a scale needs at least its two ends'),
+       assert(pageStep == null || pageStep > 0, 'pageStep has to be positive'),
        assert(
          (max - min) % step == 0,
          'step has to divide the range, or max is not reachable',
@@ -118,6 +131,22 @@ class DiamondPercentSlider extends StatefulWidget {
   /// Silent on platforms without a haptics engine.
   final bool enableFeedback;
 
+  /// Whether landing on a scale node plays a stronger haptic than the plain
+  /// tick, so the diamonds can be felt as well as seen. Needs [enableFeedback].
+  final bool nodeFeedback;
+
+  /// Whether releasing the thumb settles it on the nearest scale node, rather
+  /// than wherever it was let go. [onChanged] is called once more with the
+  /// node's value if that differs.
+  final bool snapToNodes;
+
+  /// How far PageUp and PageDown move the value while the slider has focus.
+  /// Null leaves those keys alone; arrow keys always work, via [Slider].
+  final int? pageStep;
+
+  /// A label for screen readers, read before the value.
+  final String? semanticLabel;
+
   /// Whether each node is labelled with the value at that point.
   ///
   /// Each label is centred on its node and none of them elide, so at a large
@@ -145,6 +174,12 @@ class DiamondPercentSlider extends StatefulWidget {
   /// on `intl`'s `NumberFormat` in the host app.
   final DiamondSliderLabelFormatter? labelFormatter;
 
+  /// Builds each node's label as a widget — an icon, a two-line label, a
+  /// coloured chip — instead of the formatted text. Replaces [labelFormatter]
+  /// for the scale; the bubble still uses it. Needs [showLabels], and honours
+  /// [showEndLabelsOnly]. The row is as tall as its tallest widget.
+  final DiamondNodeLabelBuilder? nodeLabelBuilder;
+
   /// Formats the bubble above the thumb, when it should read differently from
   /// the scale labels.
   final DiamondSliderLabelFormatter? indicatorFormatter;
@@ -158,6 +193,10 @@ class DiamondPercentSlider extends StatefulWidget {
 
   /// Called with the value the drag ended on.
   final ValueChanged<int>? onChangeEnd;
+
+  /// Lets the host animate the value from code with
+  /// [DiamondSliderController.animateTo].
+  final DiamondSliderController? controller;
 
   /// The focus node for keyboard control.
   final FocusNode? focusNode;
@@ -180,6 +219,11 @@ class DiamondPercentSlider extends StatefulWidget {
 
   /// Overrides the theme's active colour for this slider alone.
   final Color? activeColor;
+
+  /// Paints the filled part of the track, and the nodes it has reached, with
+  /// this gradient laid across the whole track, in place of [activeColor].
+  /// Ignored while the slider is disabled.
+  final Gradient? activeGradient;
 
   /// Overrides the theme's inactive colour for this slider alone.
   final Color? inactiveColor;
@@ -217,7 +261,13 @@ class DiamondPercentSlider extends StatefulWidget {
   State<DiamondPercentSlider> createState() => _DiamondPercentSliderState();
 }
 
-class _DiamondPercentSliderState extends State<DiamondPercentSlider> {
+class _DiamondPercentSliderState extends State<DiamondPercentSlider>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _glide = AnimationController(vsync: this);
+  int _glideFrom = 0;
+  int _glideTo = 0;
+  Curve _glideCurve = Curves.linear;
+
   /// -1, 0 or 1: which way the *value* is moving, before the angle and the
   /// text direction are applied. Held as a value direction rather than a
   /// screen direction so it survives a `Directionality` change mid-drag.
@@ -243,13 +293,75 @@ class _DiamondPercentSliderState extends State<DiamondPercentSlider> {
     return (widget.min + steps * widget.step).clamp(widget.min, widget.max);
   }
 
-  void _handleChanged(double raw) {
-    final int next = _snap(raw);
+  /// The index of the scale node nearest [value].
+  int _nearestNode(int value) =>
+      ((value - widget.min) * (widget.nodes - 1) / (widget.max - widget.min))
+          .round();
+
+  int _nodeValue(int index) => DiamondPercentSlider.valueAtNode(
+    index: index,
+    nodes: widget.nodes,
+    min: widget.min,
+    max: widget.max,
+  );
+
+  bool _onNode(int value) => _nodeValue(_nearestNode(value)) == value;
+
+  void _handleChanged(double raw) => _moveTo(_snap(raw));
+
+  void _moveTo(int next) {
     final int current = _clampedValue;
     if (next == current) return;
     _lean(next > current ? 1 : -1);
-    if (widget.enableFeedback) HapticFeedback.selectionClick();
+    if (widget.enableFeedback) {
+      if (widget.nodeFeedback && _onNode(next)) {
+        HapticFeedback.mediumImpact();
+      } else {
+        HapticFeedback.selectionClick();
+      }
+    }
     widget.onChanged?.call(next);
+  }
+
+  void _page(int direction) {
+    if (!_interactive) return;
+    final int target = (_clampedValue + direction * widget.pageStep!).clamp(
+      widget.min,
+      widget.max,
+    );
+    _moveTo(_snap(target.toDouble()));
+  }
+
+  Future<void> _animateTo(int target, Duration duration, Curve curve) {
+    _glide.stop();
+    if (!_interactive) return Future<void>.value();
+    _glideFrom = _clampedValue;
+    _glideTo = _snap(target.toDouble());
+    _glideCurve = curve;
+    _glide.duration = duration;
+    return _glide.forward(from: 0).whenComplete(() => _lean(0));
+  }
+
+  void _glideTick() {
+    final double t = _glideCurve.transform(_glide.value);
+    final int next = _snap(_glideFrom + (_glideTo - _glideFrom) * t);
+    if (next == _clampedValue) return;
+    _lean(next > _clampedValue ? 1 : -1);
+    widget.onChanged?.call(next);
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _glide.addListener(_glideTick);
+    widget.controller?.attach(_animateTo);
+  }
+
+  @override
+  void dispose() {
+    widget.controller?.detach();
+    _glide.dispose();
+    super.dispose();
   }
 
   void _lean(double direction) {
@@ -260,16 +372,31 @@ class _DiamondPercentSliderState extends State<DiamondPercentSlider> {
   @override
   void didUpdateWidget(DiamondPercentSlider oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller != widget.controller) {
+      oldWidget.controller?.detach();
+      widget.controller?.attach(_animateTo);
+    }
     // Disabled mid-drag, the Slider never reports the end of it, so the thumb
     // would stay leaning on a greyed-out slider.
     if (!_interactive) _tilt = 0;
   }
 
-  void _handleChangeStart(double raw) => widget.onChangeStart?.call(_snap(raw));
+  void _handleChangeStart(double raw) {
+    _glide.stop();
+    widget.onChangeStart?.call(_snap(raw));
+  }
 
   void _handleChangeEnd(double raw) {
     _lean(0);
-    widget.onChangeEnd?.call(_snap(raw));
+    int settled = _snap(raw);
+    if (widget.snapToNodes) {
+      final int node = _snap(_nodeValue(_nearestNode(settled)).toDouble());
+      if (node != settled) {
+        settled = node;
+        widget.onChanged?.call(node);
+      }
+    }
+    widget.onChangeEnd?.call(settled);
   }
 
   @override
@@ -334,6 +461,7 @@ class _DiamondPercentSliderState extends State<DiamondPercentSlider> {
         inactiveColor: inactive,
         nodeSize: theme.nodeSize,
         thickness: theme.trackThickness,
+        activeGradient: _interactive ? widget.activeGradient : null,
       ),
       overlayShape: RoundSliderOverlayShape(overlayRadius: theme.overlayRadius),
       // The scale already shows every node it means to; a mark per division on
@@ -409,7 +537,7 @@ class _DiamondPercentSliderState extends State<DiamondPercentSlider> {
           ),
     );
 
-    if (!widget.showLabels) return RepaintBoundary(child: slider);
+    if (!widget.showLabels) return _wrap(RepaintBoundary(child: slider));
 
     // BaseSliderTrackShape insets the track by half the wider of the thumb
     // and the overlay only when the Slider has no padding of its own; once a
@@ -431,25 +559,44 @@ class _DiamondPercentSliderState extends State<DiamondPercentSlider> {
             Directionality.of(context),
           );
 
-    return RepaintBoundary(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: <Widget>[
-          slider,
-          SizedBox(height: theme.labelSpacing),
-          _ScaleLabels(
-            nodes: widget.nodes,
-            min: widget.min,
-            max: widget.max,
-            formatter: _label,
-            endsOnly: widget.showEndLabelsOnly,
-            style: labelStyle,
-            startInset: trackInset + (padding?.start ?? 0),
-            endInset: trackInset + (padding?.end ?? 0),
-          ),
-        ],
+    return _wrap(
+      RepaintBoundary(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            slider,
+            SizedBox(height: theme.labelSpacing),
+            _ScaleLabels(
+              nodes: widget.nodes,
+              min: widget.min,
+              max: widget.max,
+              formatter: _label,
+              endsOnly: widget.showEndLabelsOnly,
+              builder: widget.nodeLabelBuilder,
+              style: labelStyle,
+              startInset: trackInset + (padding?.start ?? 0),
+              endInset: trackInset + (padding?.end ?? 0),
+            ),
+          ],
+        ),
       ),
     );
+  }
+
+  /// Adds the page keys and the screen-reader label around [child].
+  Widget _wrap(Widget child) {
+    Widget wrapped = child;
+    if (widget.pageStep != null) {
+      wrapped = CallbackShortcuts(
+        bindings: <ShortcutActivator, VoidCallback>{
+          const SingleActivator(LogicalKeyboardKey.pageUp): () => _page(1),
+          const SingleActivator(LogicalKeyboardKey.pageDown): () => _page(-1),
+        },
+        child: wrapped,
+      );
+    }
+    final String? label = widget.semanticLabel;
+    return label == null ? wrapped : Semantics(label: label, child: wrapped);
   }
 }
 
@@ -479,6 +626,7 @@ class _ScaleLabels extends StatefulWidget {
     required this.max,
     required this.formatter,
     required this.endsOnly,
+    required this.builder,
     required this.style,
     required this.startInset,
     required this.endInset,
@@ -489,6 +637,7 @@ class _ScaleLabels extends StatefulWidget {
   final int max;
   final DiamondSliderLabelFormatter formatter;
   final bool endsOnly;
+  final DiamondNodeLabelBuilder? builder;
   final TextStyle style;
   final double startInset;
   final double endInset;
@@ -551,8 +700,55 @@ class _ScaleLabelsState extends State<_ScaleLabels> {
     _height = height;
   }
 
+  Widget _built(BuildContext context) {
+    final bool rtl = Directionality.of(context) == TextDirection.rtl;
+    return ExcludeSemantics(
+      child: Padding(
+        padding: EdgeInsetsDirectional.only(
+          start: widget.startInset,
+          end: widget.endInset,
+        ),
+        // The Stack is as tall as its tallest child, so the row needs no
+        // measuring; each Align puts its child's start at the node's share of
+        // the free width, and the translation moves it back by the rest of the
+        // way to being centred on the node.
+        child: Stack(
+          clipBehavior: Clip.none,
+          children: <Widget>[
+            for (int i = 0; i < widget.nodes; i++)
+              if (_shown(i))
+                Align(
+                  alignment: AlignmentDirectional(
+                    2 * i / (widget.nodes - 1) - 1,
+                    -1,
+                  ),
+                  heightFactor: 1,
+                  child: FractionalTranslation(
+                    translation: Offset(
+                      (rtl ? -1 : 1) * (i / (widget.nodes - 1) - 0.5),
+                      0,
+                    ),
+                    child: widget.builder!(
+                      context,
+                      i,
+                      DiamondPercentSlider.valueAtNode(
+                        index: i,
+                        nodes: widget.nodes,
+                        min: widget.min,
+                        max: widget.max,
+                      ),
+                    ),
+                  ),
+                ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    if (widget.builder != null) return _built(context);
     _refresh(context);
     final double height = _height;
 
