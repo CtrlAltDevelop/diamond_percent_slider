@@ -1,4 +1,4 @@
-import 'package:flutter/services.dart' show HapticFeedback;
+import 'package:flutter/services.dart' show HapticFeedback, LogicalKeyboardKey;
 import 'package:material_ui/material_ui.dart';
 
 import 'diamond_slider_shapes.dart';
@@ -59,6 +59,10 @@ class DiamondPercentSlider extends StatefulWidget {
     this.nodes = 5,
     this.enabled = true,
     this.enableFeedback = true,
+    this.nodeFeedback = false,
+    this.snapToNodes = false,
+    this.pageStep,
+    this.semanticLabel,
     this.showLabels = false,
     this.showEndLabelsOnly = false,
     this.showValueIndicator,
@@ -82,6 +86,7 @@ class DiamondPercentSlider extends StatefulWidget {
   }) : assert(max > min, 'max has to be above min'),
        assert(step > 0, 'step has to be positive'),
        assert(nodes >= 2, 'a scale needs at least its two ends'),
+       assert(pageStep == null || pageStep > 0, 'pageStep has to be positive'),
        assert(
          (max - min) % step == 0,
          'step has to divide the range, or max is not reachable',
@@ -117,6 +122,22 @@ class DiamondPercentSlider extends StatefulWidget {
   /// across a full drag. Raise [step] or turn this off for a range that fine.
   /// Silent on platforms without a haptics engine.
   final bool enableFeedback;
+
+  /// Whether landing on a scale node plays a stronger haptic than the plain
+  /// tick, so the diamonds can be felt as well as seen. Needs [enableFeedback].
+  final bool nodeFeedback;
+
+  /// Whether releasing the thumb settles it on the nearest scale node, rather
+  /// than wherever it was let go. [onChanged] is called once more with the
+  /// node's value if that differs.
+  final bool snapToNodes;
+
+  /// How far PageUp and PageDown move the value while the slider has focus.
+  /// Null leaves those keys alone; arrow keys always work, via [Slider].
+  final int? pageStep;
+
+  /// A label for screen readers, read before the value.
+  final String? semanticLabel;
 
   /// Whether each node is labelled with the value at that point.
   ///
@@ -243,13 +264,43 @@ class _DiamondPercentSliderState extends State<DiamondPercentSlider> {
     return (widget.min + steps * widget.step).clamp(widget.min, widget.max);
   }
 
-  void _handleChanged(double raw) {
-    final int next = _snap(raw);
+  /// The index of the scale node nearest [value].
+  int _nearestNode(int value) =>
+      ((value - widget.min) * (widget.nodes - 1) / (widget.max - widget.min))
+          .round();
+
+  int _nodeValue(int index) => DiamondPercentSlider.valueAtNode(
+    index: index,
+    nodes: widget.nodes,
+    min: widget.min,
+    max: widget.max,
+  );
+
+  bool _onNode(int value) => _nodeValue(_nearestNode(value)) == value;
+
+  void _handleChanged(double raw) => _moveTo(_snap(raw));
+
+  void _moveTo(int next) {
     final int current = _clampedValue;
     if (next == current) return;
     _lean(next > current ? 1 : -1);
-    if (widget.enableFeedback) HapticFeedback.selectionClick();
+    if (widget.enableFeedback) {
+      if (widget.nodeFeedback && _onNode(next)) {
+        HapticFeedback.mediumImpact();
+      } else {
+        HapticFeedback.selectionClick();
+      }
+    }
     widget.onChanged?.call(next);
+  }
+
+  void _page(int direction) {
+    if (!_interactive) return;
+    final int target = (_clampedValue + direction * widget.pageStep!).clamp(
+      widget.min,
+      widget.max,
+    );
+    _moveTo(_snap(target.toDouble()));
   }
 
   void _lean(double direction) {
@@ -269,7 +320,15 @@ class _DiamondPercentSliderState extends State<DiamondPercentSlider> {
 
   void _handleChangeEnd(double raw) {
     _lean(0);
-    widget.onChangeEnd?.call(_snap(raw));
+    int settled = _snap(raw);
+    if (widget.snapToNodes) {
+      final int node = _snap(_nodeValue(_nearestNode(settled)).toDouble());
+      if (node != settled) {
+        settled = node;
+        widget.onChanged?.call(node);
+      }
+    }
+    widget.onChangeEnd?.call(settled);
   }
 
   @override
@@ -409,7 +468,7 @@ class _DiamondPercentSliderState extends State<DiamondPercentSlider> {
           ),
     );
 
-    if (!widget.showLabels) return RepaintBoundary(child: slider);
+    if (!widget.showLabels) return _wrap(RepaintBoundary(child: slider));
 
     // BaseSliderTrackShape insets the track by half the wider of the thumb
     // and the overlay only when the Slider has no padding of its own; once a
@@ -431,25 +490,43 @@ class _DiamondPercentSliderState extends State<DiamondPercentSlider> {
             Directionality.of(context),
           );
 
-    return RepaintBoundary(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: <Widget>[
-          slider,
-          SizedBox(height: theme.labelSpacing),
-          _ScaleLabels(
-            nodes: widget.nodes,
-            min: widget.min,
-            max: widget.max,
-            formatter: _label,
-            endsOnly: widget.showEndLabelsOnly,
-            style: labelStyle,
-            startInset: trackInset + (padding?.start ?? 0),
-            endInset: trackInset + (padding?.end ?? 0),
-          ),
-        ],
+    return _wrap(
+      RepaintBoundary(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            slider,
+            SizedBox(height: theme.labelSpacing),
+            _ScaleLabels(
+              nodes: widget.nodes,
+              min: widget.min,
+              max: widget.max,
+              formatter: _label,
+              endsOnly: widget.showEndLabelsOnly,
+              style: labelStyle,
+              startInset: trackInset + (padding?.start ?? 0),
+              endInset: trackInset + (padding?.end ?? 0),
+            ),
+          ],
+        ),
       ),
     );
+  }
+
+  /// Adds the page keys and the screen-reader label around [child].
+  Widget _wrap(Widget child) {
+    Widget wrapped = child;
+    if (widget.pageStep != null) {
+      wrapped = CallbackShortcuts(
+        bindings: <ShortcutActivator, VoidCallback>{
+          const SingleActivator(LogicalKeyboardKey.pageUp): () => _page(1),
+          const SingleActivator(LogicalKeyboardKey.pageDown): () => _page(-1),
+        },
+        child: wrapped,
+      );
+    }
+    final String? label = widget.semanticLabel;
+    return label == null ? wrapped : Semantics(label: label, child: wrapped);
   }
 }
 
