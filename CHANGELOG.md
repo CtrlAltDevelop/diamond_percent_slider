@@ -1,3 +1,19 @@
+## 1.5.0
+
+**Added**
+
+* `DiamondRangeSlider`: two thumbs selecting an integer range, on the same
+  diamond scale, with step snapping, haptics, bubbles and semantics.
+* `snapToNodes`: releasing the thumb settles it on the nearest scale node.
+* `nodeFeedback`: a stronger haptic when the value lands on a node.
+* `pageStep`: PageUp and PageDown move the value by that much while focused.
+* `semanticLabel`: a label for screen readers.
+
+**Changed**
+
+* The diamond `Path` is cached per size and reused, instead of rebuilt for
+  every node on every paint. The public API is unchanged.
+
 ## 1.4.2
 
 - Licensed under BSD-3-Clause. Requires a newer Dart SDK and Flutter; dependencies upgraded. No change to the public API.

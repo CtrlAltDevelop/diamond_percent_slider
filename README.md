@@ -32,6 +32,11 @@ keyboard interaction and accessibility behaviour of Flutter's `Slider`.
 * A haptic tick on each step change, off with `enableFeedback: false`.
 * A value bubble shown while dragging, or always, or never, with
   `showValueIndicator`.
+* `snapToNodes` settles the thumb on the nearest scale node on release, and
+  `nodeFeedback` plays a stronger haptic when the value lands on one.
+* `pageStep` adds PageUp/PageDown keys; `semanticLabel` names the slider for
+  screen readers.
+* `DiamondRangeSlider`, a two-thumb range version of the same scale.
 * Public track, thumb, tick-mark and value-indicator shapes for use with a
   plain `Slider`.
 
@@ -39,7 +44,7 @@ keyboard interaction and accessibility behaviour of Flutter's `Slider`.
 
 ```yaml
 dependencies:
-  diamond_percent_slider: ">=1.3.0 <2.0.0"
+  diamond_percent_slider: ">=1.5.0 <2.0.0"
   material_ui: ">=1.0.0 <2.0.0"
 ```
 
@@ -95,6 +100,29 @@ configuration:
 value bubble and screen-reader announcement use the wording appropriate to
 your domain. See the runnable [example](example) for light, dark, disabled and
 custom-colour variants.
+
+### Range, snapping and keys
+
+```dart
+DiamondRangeSlider(
+  start: low,
+  end: high,
+  step: 5,
+  onChanged: (s, e) => setState(() {
+    low = s;
+    high = e;
+  }),
+)
+
+DiamondPercentSlider(
+  value: percent,
+  snapToNodes: true,
+  nodeFeedback: true,
+  pageStep: 10,
+  semanticLabel: 'Leverage',
+  onChanged: (v) => setState(() => percent = v),
+)
+```
 
 ### Formatting and localisation
 
