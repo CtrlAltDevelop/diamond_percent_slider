@@ -7,6 +7,8 @@
 * `snapToNodes`: releasing the thumb settles it on the nearest scale node.
 * `nodeFeedback`: a stronger haptic when the value lands on a node.
 * `pageStep`: PageUp and PageDown move the value by that much while focused.
+* `activeGradient`: paints the filled part of the track with a gradient.
+* `nodeLabelBuilder`: builds the label shown under each scale node.
 * `semanticLabel`: a label for screen readers.
 * `DiamondSliderController`: `animateTo` glides the value to a target, each
   step arriving through `onChanged`.
