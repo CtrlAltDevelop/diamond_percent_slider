@@ -33,5 +33,10 @@ class DiamondSliderController {
       _animate = animate;
 
   /// Called by the slider's state; not part of the public contract.
-  void detach() => _animate = null;
+  ///
+  /// Given [animate], detaches only if it is still the attached one, so a
+  /// slider leaving late does not cut off the slider that replaced it.
+  void detach([Future<void> Function(int, Duration, Curve)? animate]) {
+    if (animate == null || _animate == animate) _animate = null;
+  }
 }

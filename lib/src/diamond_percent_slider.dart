@@ -305,7 +305,12 @@ class _DiamondPercentSliderState extends State<DiamondPercentSlider>
     max: widget.max,
   );
 
-  bool _onNode(int value) => _nodeValue(_nearestNode(value)) == value;
+  /// Whether [value] is where a node settles: the node itself, or the nearest
+  /// step to it when the node falls between two steps.
+  bool _onNode(int value) => Iterable<int>.generate(
+    widget.nodes,
+    _nodeValue,
+  ).any((int node) => _snap(node.toDouble()) == value);
 
   void _handleChanged(double raw) => _moveTo(_snap(raw));
 
@@ -339,7 +344,13 @@ class _DiamondPercentSliderState extends State<DiamondPercentSlider>
     _glideTo = _snap(target.toDouble());
     _glideCurve = curve;
     _glide.duration = duration;
-    return _glide.forward(from: 0).whenComplete(() => _lean(0));
+    // A stopped TickerFuture never completes; `orCancel` turns that into an
+    // error, which here only means "interrupted".
+    return _glide
+        .forward(from: 0)
+        .orCancel
+        .onError<TickerCanceled>((_, _) {})
+        .whenComplete(() => _lean(0));
   }
 
   void _glideTick() {
@@ -359,13 +370,13 @@ class _DiamondPercentSliderState extends State<DiamondPercentSlider>
 
   @override
   void dispose() {
-    widget.controller?.detach();
+    widget.controller?.detach(_animateTo);
     _glide.dispose();
     super.dispose();
   }
 
   void _lean(double direction) {
-    if (_tilt == direction) return;
+    if (!mounted || _tilt == direction) return;
     setState(() => _tilt = direction);
   }
 
@@ -373,12 +384,15 @@ class _DiamondPercentSliderState extends State<DiamondPercentSlider>
   void didUpdateWidget(DiamondPercentSlider oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.controller != widget.controller) {
-      oldWidget.controller?.detach();
+      oldWidget.controller?.detach(_animateTo);
       widget.controller?.attach(_animateTo);
     }
     // Disabled mid-drag, the Slider never reports the end of it, so the thumb
     // would stay leaning on a greyed-out slider.
-    if (!_interactive) _tilt = 0;
+    if (!_interactive) {
+      _glide.stop();
+      _tilt = 0;
+    }
   }
 
   void _handleChangeStart(double raw) {

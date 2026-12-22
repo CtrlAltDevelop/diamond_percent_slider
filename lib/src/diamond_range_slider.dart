@@ -138,7 +138,9 @@ class DiamondRangeSlider extends StatelessWidget {
         rangeTickMarkShape: const _NoRangeTickMarks(),
         showValueIndicator: showValueIndicator,
         valueIndicatorColor: theme.indicatorColor,
-        valueIndicatorTextStyle: TextStyle(color: theme.indicatorTextColor),
+        valueIndicatorTextStyle: TextStyle(
+          color: theme.indicatorTextColor,
+        ).merge(theme.indicatorTextStyle),
       ),
       child: RangeSlider(
         values: RangeValues(lo.toDouble(), hi.toDouble()),
