@@ -42,7 +42,17 @@ keyboard interaction and accessibility behaviour of Flutter's `Slider`.
 * `DiamondSliderController` animates the value from code with `animateTo`.
 * `pageStep` adds PageUp/PageDown keys; `semanticLabel` names the slider for
   screen readers.
-* `DiamondRangeSlider`, a two-thumb range version of the same scale.
+* `DiamondRangeSlider`, a two-thumb range version of the same scale, with
+  scale labels (`showLabels`), its own colours and `activeGradient`, and a
+  `minGap` / `maxGap` between the thumbs.
+* `axis: Axis.vertical`, rising from the bottom.
+* `tapLabelsToJump` moves the value to a tapped scale label.
+* `resetValue` returns to a default on a double tap of the thumb.
+* `fillOrigin` fills from a point such as zero on a negative-to-positive scale.
+* `softMax` caps what the user can reach below the end of the scale.
+* `nodeValues` puts the diamonds at your own, unevenly spaced values.
+* `DiamondSliderFormField` validates, saves and resets with a `Form`.
+* `cacheNodeLabels` keeps `nodeLabelBuilder` widgets between drag steps.
 * Public track, thumb, tick-mark and value-indicator shapes for use with a
   plain `Slider`.
 
@@ -50,7 +60,7 @@ keyboard interaction and accessibility behaviour of Flutter's `Slider`.
 
 ```yaml
 dependencies:
-  diamond_percent_slider: ">=1.5.0 <2.0.0"
+  diamond_percent_slider: ">=1.6.0 <2.0.0"
   material_ui: ">=1.0.0 <2.0.0"
 ```
 
@@ -129,6 +139,44 @@ DiamondPercentSlider(
   onChanged: (v) => setState(() => percent = v),
 )
 ```
+
+### Vertical, limits and forms
+
+```dart
+// A vertical slider needs a bounded height.
+SizedBox(
+  height: 240,
+  child: DiamondPercentSlider(
+    value: offset,
+    min: -50,
+    max: 50,
+    axis: Axis.vertical,
+    fillOrigin: 0,
+    softMax: 40,
+    resetValue: 0,
+    showLabels: true,
+    tapLabelsToJump: true,
+    onChanged: (v) => setState(() => offset = v),
+  ),
+)
+
+DiamondPercentSlider(
+  value: leverage,
+  min: 1,
+  max: 100,
+  nodeValues: const [1, 5, 10, 25, 100],
+  onChanged: (v) => setState(() => leverage = v),
+)
+
+DiamondSliderFormField(
+  initialValue: 10,
+  validator: (v) => v! > 50 ? 'Too much leverage' : null,
+  onSaved: (v) => leverage = v!,
+)
+```
+
+`cacheNodeLabels: true` is for a `nodeLabelBuilder` that is a stable function
+and does not read the host's own state.
 
 ### Formatting and localisation
 
