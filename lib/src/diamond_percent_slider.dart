@@ -1,7 +1,11 @@
-import 'package:flutter/foundation.dart' show mapEquals;
+import 'dart:async' show Timer, scheduleMicrotask;
+import 'dart:math' as math;
+
+import 'package:flutter/gestures.dart' show kDoubleTapTimeout, kTouchSlop;
 import 'package:flutter/services.dart' show HapticFeedback, LogicalKeyboardKey;
 import 'package:material_ui/material_ui.dart';
 
+import 'diamond_scale_labels.dart';
 import 'diamond_slider_controller.dart';
 import 'diamond_slider_shapes.dart';
 import 'diamond_slider_theme.dart';
@@ -75,6 +79,12 @@ class DiamondPercentSlider extends StatefulWidget {
     this.labelFormatter,
     this.nodeLabelBuilder,
     this.cacheNodeLabels = false,
+    this.axis = Axis.horizontal,
+    this.tapLabelsToJump = false,
+    this.resetValue,
+    this.fillOrigin,
+    this.softMax,
+    this.nodeValues,
     this.indicatorFormatter,
     this.semanticFormatter,
     this.onChangeStart,
@@ -97,6 +107,18 @@ class DiamondPercentSlider extends StatefulWidget {
        assert(step > 0, 'step has to be positive'),
        assert(nodes >= 2, 'a scale needs at least its two ends'),
        assert(pageStep == null || pageStep > 0, 'pageStep has to be positive'),
+       assert(
+         resetValue == null || (resetValue >= min && resetValue <= max),
+         'resetValue has to be on the scale',
+       ),
+       assert(
+         fillOrigin == null || (fillOrigin >= min && fillOrigin <= max),
+         'fillOrigin has to be on the scale',
+       ),
+       assert(
+         softMax == null || (softMax >= min && softMax <= max),
+         'softMax has to be on the scale',
+       ),
        assert(
          (max - min) % step == 0,
          'step has to divide the range, or max is not reachable',
@@ -190,6 +212,31 @@ class DiamondPercentSlider extends StatefulWidget {
   /// depend on the host's own state, such as the current value, and give it a
   /// stable function: an inline closure is new every build and caches nothing.
   final bool cacheNodeLabels;
+
+  /// Which way the scale runs. A vertical slider has [min] at the bottom,
+  /// labels beside the track, and needs a bounded height.
+  final Axis axis;
+
+  /// Whether tapping under a scale label moves the value there. Needs
+  /// [showLabels].
+  final bool tapLabelsToJump;
+
+  /// The value a double tap on the thumb returns to. Null does nothing.
+  final int? resetValue;
+
+  /// Fills the track between this value and the thumb instead of from [min] —
+  /// `0` on a scale from -50 to 50.
+  final int? fillOrigin;
+
+  /// The highest value the user or [DiamondSliderController] can reach, when it
+  /// is below [max]. The scale still runs to [max], and a [value] from the host
+  /// above this is shown as given.
+  final int? softMax;
+
+  /// The values that get a diamond, in place of [nodes] evenly spaced ones.
+  /// Strictly ascending, starting at [min] and ending at [max]; each sits at its
+  /// own point on the scale.
+  final List<int>? nodeValues;
 
   /// Formats the bubble above the thumb, when it should read differently from
   /// the scale labels.
@@ -291,6 +338,49 @@ class _DiamondPercentSliderState extends State<DiamondPercentSlider>
   /// screen direction so it survives a `Directionality` change mid-drag.
   double _tilt = 0;
 
+  Offset? _tapDown;
+  Timer? _doubleTap;
+
+  List<int> get _nodes =>
+      widget.nodeValues ??
+      List<int>.generate(
+        widget.nodes,
+        (int i) => DiamondPercentSlider.valueAtNode(
+          index: i,
+          nodes: widget.nodes,
+          min: widget.min,
+          max: widget.max,
+        ),
+      );
+
+  /// How far along the track each node sits.
+  List<double> get _positions {
+    final List<int>? values = widget.nodeValues;
+    if (values == null) {
+      return List<double>.generate(
+        widget.nodes,
+        (int i) => i / (widget.nodes - 1),
+      );
+    }
+    return <double>[for (final int value in values) _share(value)];
+  }
+
+  double _share(int value) => (value - widget.min) / (widget.max - widget.min);
+
+  bool _nodesAreValid() {
+    final List<int>? values = widget.nodeValues;
+    if (values == null) return true;
+    if (values.length < 2 ||
+        values.first != widget.min ||
+        values.last != widget.max) {
+      return false;
+    }
+    for (int i = 1; i < values.length; i++) {
+      if (values[i] <= values[i - 1]) return false;
+    }
+    return true;
+  }
+
   bool get _interactive => widget.enabled && widget.onChanged != null;
 
   int get _clampedValue => widget.value.clamp(widget.min, widget.max);
@@ -306,29 +396,28 @@ class _DiamondPercentSliderState extends State<DiamondPercentSlider>
 
   /// Snaps [raw] to the nearest step, which the divisions have already all but
   /// done — this only turns the double back into the stepped integer.
-  int _snap(double raw) {
+  int _stepped(double raw) {
     final int steps = ((raw - widget.min) / widget.step).round();
     return (widget.min + steps * widget.step).clamp(widget.min, widget.max);
   }
 
-  /// The index of the scale node nearest [value].
-  int _nearestNode(int value) =>
-      ((value - widget.min) * (widget.nodes - 1) / (widget.max - widget.min))
-          .round();
+  /// [_stepped], held at or below the last step within `softMax`.
+  int _snap(double raw) {
+    final int? soft = widget.softMax;
+    if (soft == null) return _stepped(raw);
+    final int ceiling = soft - (soft - widget.min) % widget.step;
+    return math.min(_stepped(raw), ceiling);
+  }
 
-  int _nodeValue(int index) => DiamondPercentSlider.valueAtNode(
-    index: index,
-    nodes: widget.nodes,
-    min: widget.min,
-    max: widget.max,
+  /// The value of the scale node nearest [value].
+  int _nearestNode(int value) => _nodes.reduce(
+    (int a, int b) => (a - value).abs() < (b - value).abs() ? a : b,
   );
 
   /// Whether [value] is where a node settles: the node itself, or the nearest
   /// step to it when the node falls between two steps.
-  bool _onNode(int value) => Iterable<int>.generate(
-    widget.nodes,
-    _nodeValue,
-  ).any((int node) => _snap(node.toDouble()) == value);
+  bool _onNode(int value) =>
+      _nodes.any((int node) => _stepped(node.toDouble()) == value);
 
   void _handleChanged(double raw) => _moveTo(_snap(raw));
 
@@ -379,9 +468,77 @@ class _DiamondPercentSliderState extends State<DiamondPercentSlider>
     widget.onChanged?.call(next);
   }
 
+  /// Moves straight to [value], reporting it as a whole drag would.
+  void _jumpTo(int value) {
+    if (!_interactive) return;
+    _glide.stop();
+    final int next = _snap(value.toDouble());
+    if (next == _clampedValue) return;
+    widget.onChangeStart?.call(_clampedValue);
+    _moveTo(next);
+    _lean(0);
+    widget.onChangeEnd?.call(next);
+  }
+
+  /// Whether [at], inside the slider's [size], is on the thumb.
+  bool _onThumb(Offset at, Size size, EdgeInsets padding, double trackInset) {
+    final double left = trackInset + padding.left;
+    final double width = size.width - left - trackInset - padding.right;
+    final bool mirrored =
+        widget.axis == Axis.horizontal &&
+        Directionality.of(context) == TextDirection.rtl;
+    final double share = _share(_clampedValue);
+    final double x = left + width * (mirrored ? 1 - share : share);
+    return (at.dx - x).abs() <= kMinInteractiveDimension / 2;
+  }
+
+  /// Watches for two taps on the thumb without joining the gesture arena, which
+  /// would delay the slider's own drag.
+  Widget _doubleTapToReset(
+    Widget child,
+    EdgeInsets padding,
+    double trackInset,
+  ) => Builder(
+    builder: (BuildContext context) => Listener(
+      onPointerDown: (PointerDownEvent event) {
+        final Size size = (context.findRenderObject()! as RenderBox).size;
+        _tapDown = _onThumb(event.localPosition, size, padding, trackInset)
+            ? event.localPosition
+            : null;
+      },
+      onPointerUp: (PointerUpEvent event) {
+        final Offset? down = _tapDown;
+        _tapDown = null;
+        if (down == null ||
+            (event.localPosition - down).distance > kTouchSlop) {
+          _doubleTap?.cancel();
+          _doubleTap = null;
+          return;
+        }
+        if (_doubleTap?.isActive ?? false) {
+          _doubleTap!.cancel();
+          _doubleTap = null;
+          // After the slider has handled the tap itself, so the reset wins.
+          scheduleMicrotask(_reset);
+        } else {
+          _doubleTap = Timer(kDoubleTapTimeout, () {});
+        }
+      },
+      child: child,
+    ),
+  );
+
+  void _reset() {
+    if (!mounted || !_interactive) return;
+    final int target = _snap(widget.resetValue!.toDouble());
+    widget.onChanged?.call(target);
+    widget.onChangeEnd?.call(target);
+  }
+
   @override
   void initState() {
     super.initState();
+    assert(_nodesAreValid(), 'nodeValues has to ascend from min to max');
     _glide.addListener(_glideTick);
     widget.controller?.attach(_animateTo);
   }
@@ -391,6 +548,7 @@ class _DiamondPercentSliderState extends State<DiamondPercentSlider>
     widget.controller?.detach(_animateTo);
     _glide.dispose();
     _leanController.dispose();
+    _doubleTap?.cancel();
     super.dispose();
   }
 
@@ -432,6 +590,7 @@ class _DiamondPercentSliderState extends State<DiamondPercentSlider>
   @override
   void didUpdateWidget(DiamondPercentSlider oldWidget) {
     super.didUpdateWidget(oldWidget);
+    assert(_nodesAreValid(), 'nodeValues has to ascend from min to max');
     if (oldWidget.controller != widget.controller) {
       oldWidget.controller?.detach(_animateTo);
       widget.controller?.attach(_animateTo);
@@ -453,7 +612,7 @@ class _DiamondPercentSliderState extends State<DiamondPercentSlider>
     _lean(0);
     int settled = _snap(raw);
     if (widget.snapToNodes) {
-      final int node = _snap(_nodeValue(_nearestNode(settled)).toDouble());
+      final int node = _snap(_nearestNode(settled).toDouble());
       if (node != settled) {
         settled = node;
         widget.onChanged?.call(node);
@@ -500,9 +659,9 @@ class _DiamondPercentSliderState extends State<DiamondPercentSlider>
 
     // The thumb leans the way the finger goes, and under RTL the finger goes
     // the opposite way from the value: dragging right lowers it.
-    final double leanSign = Directionality.of(context) == TextDirection.rtl
-        ? -1
-        : 1;
+    final bool vertical = widget.axis == Axis.vertical;
+    final double leanSign =
+        !vertical && Directionality.of(context) == TextDirection.rtl ? -1 : 1;
 
     final SliderThemeData sliderTheme = SliderThemeData(
       // Non-transparent on purpose: BaseSliderTrackShape collapses the track
@@ -515,7 +674,9 @@ class _DiamondPercentSliderState extends State<DiamondPercentSlider>
           : theme.trackThickness,
       overlayColor: theme.overlayColor,
       trackShape: DiamondSliderTrackShape(
-        nodes: widget.nodes,
+        nodes: widget.nodeValues?.length ?? widget.nodes,
+        positions: widget.nodeValues == null ? null : _positions,
+        origin: widget.fillOrigin == null ? null : _share(widget.fillOrigin!),
         activeColor: active,
         inactiveColor: inactive,
         nodeSize: theme.nodeSize,
@@ -532,6 +693,7 @@ class _DiamondPercentSliderState extends State<DiamondPercentSlider>
         gap: theme.indicatorGap,
         padding: theme.indicatorPadding,
         minWidth: theme.indicatorMinWidth,
+        vertical: vertical,
       ),
       valueIndicatorTextStyle: (text.labelSmall ?? const TextStyle())
           .copyWith(
@@ -564,7 +726,34 @@ class _DiamondPercentSliderState extends State<DiamondPercentSlider>
       theme.tiltDuration,
       theme.tiltCurve,
     );
-    final Widget slider = SliderTheme(
+    // Vertical is the horizontal slider turned a quarter, so its padding has to
+    // be turned the other way to stay where the host put it on screen.
+    final EdgeInsets? screenPadding = widget.padding?.resolve(
+      Directionality.of(context),
+    );
+    final EdgeInsetsGeometry? sliderPadding = !vertical
+        ? widget.padding
+        : screenPadding == null
+        ? null
+        : EdgeInsets.fromLTRB(
+            screenPadding.bottom,
+            screenPadding.left,
+            screenPadding.top,
+            screenPadding.right,
+          );
+
+    // BaseSliderTrackShape insets the track by half the wider of the thumb
+    // and the overlay only when the Slider has no padding of its own; once a
+    // padding is given, that padding replaces the auto-inset rather than
+    // adding to it. Matching that is what lines a label up with its node.
+    final double trackInset = widget.padding != null
+        ? 0
+        : (theme.thumbSize > theme.overlayRadius * 2
+                  ? theme.thumbSize
+                  : theme.overlayRadius * 2) /
+              2;
+
+    Widget slider = SliderTheme(
       data: sliderTheme.copyWith(
         thumbShape: _LeaningThumbShape(
           lean: _angle,
@@ -585,59 +774,76 @@ class _DiamondPercentSliderState extends State<DiamondPercentSlider>
         autofocus: widget.autofocus,
         mouseCursor: widget.mouseCursor,
         allowedInteraction: widget.allowedInteraction,
-        padding: widget.padding,
+        padding: sliderPadding,
         showValueIndicator: widget.showValueIndicator,
         semanticFormatterCallback: (double raw) =>
-            (widget.semanticFormatter ?? _indicator)(_snap(raw)),
+            (widget.semanticFormatter ?? _indicator)(_stepped(raw)),
         onChanged: _interactive ? _handleChanged : null,
         onChangeStart: _interactive ? _handleChangeStart : null,
         onChangeEnd: _interactive ? _handleChangeEnd : null,
       ),
     );
 
+    if (widget.resetValue != null) {
+      slider = _doubleTapToReset(
+        slider,
+        sliderPadding?.resolve(Directionality.of(context)) ?? EdgeInsets.zero,
+        trackInset,
+      );
+    }
+    if (vertical) {
+      slider = SizedBox(
+        width: kMinInteractiveDimension,
+        child: RotatedBox(
+          quarterTurns: 3,
+          // Left to right inside, so that min ends up at the bottom.
+          child: Directionality(
+            textDirection: TextDirection.ltr,
+            child: slider,
+          ),
+        ),
+      );
+    }
+
     if (!widget.showLabels) return _wrap(RepaintBoundary(child: slider));
 
-    // BaseSliderTrackShape insets the track by half the wider of the thumb
-    // and the overlay only when the Slider has no padding of its own; once a
-    // padding is given, that padding replaces the auto-inset rather than
-    // adding to it. Matching that is what lines a label up with its node.
-    final double trackInset = widget.padding != null
-        ? 0
-        : (theme.thumbSize > theme.overlayRadius * 2
-                  ? theme.thumbSize
-                  : theme.overlayRadius * 2) /
-              2;
     // Resolved to start/end rather than left/right: under RTL the slider's
     // left padding is at the end of the scale, and the labels are positioned
     // directionally.
-    final EdgeInsetsDirectional? padding = widget.padding == null
+    final EdgeInsetsDirectional? padding = screenPadding == null
         ? null
-        : _asDirectional(
-            widget.padding!.resolve(Directionality.of(context)),
-            Directionality.of(context),
-          );
+        : _asDirectional(screenPadding, Directionality.of(context));
+
+    final Widget labels = DiamondScaleLabels(
+      values: _nodes,
+      positions: _positions,
+      formatter: _label,
+      endsOnly: widget.showEndLabelsOnly,
+      builder: widget.nodeLabelBuilder,
+      cache: widget.cacheNodeLabels,
+      style: labelStyle,
+      axis: widget.axis,
+      startInset:
+          trackInset +
+          ((vertical ? screenPadding?.bottom : padding?.start) ?? 0),
+      endInset:
+          trackInset + ((vertical ? screenPadding?.top : padding?.end) ?? 0),
+      onTapValue: widget.tapLabelsToJump && _interactive ? _jumpTo : null,
+    );
+    final Widget gap = SizedBox.square(dimension: theme.labelSpacing);
 
     return _wrap(
       RepaintBoundary(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            slider,
-            SizedBox(height: theme.labelSpacing),
-            _ScaleLabels(
-              nodes: widget.nodes,
-              min: widget.min,
-              max: widget.max,
-              formatter: _label,
-              endsOnly: widget.showEndLabelsOnly,
-              builder: widget.nodeLabelBuilder,
-              cache: widget.cacheNodeLabels,
-              style: labelStyle,
-              startInset: trackInset + (padding?.start ?? 0),
-              endInset: trackInset + (padding?.end ?? 0),
-            ),
-          ],
-        ),
+        child: vertical
+            ? Row(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: <Widget>[slider, gap, labels],
+              )
+            : Column(
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[slider, gap, labels],
+              ),
       ),
     );
   }
@@ -692,220 +898,3 @@ EdgeInsetsDirectional _asDirectional(
         insets.left,
         insets.bottom,
       );
-
-/// The values of the scale's nodes, laid out under their diamonds.
-class _ScaleLabels extends StatefulWidget {
-  const _ScaleLabels({
-    required this.nodes,
-    required this.min,
-    required this.max,
-    required this.formatter,
-    required this.endsOnly,
-    required this.builder,
-    required this.cache,
-    required this.style,
-    required this.startInset,
-    required this.endInset,
-  });
-
-  final int nodes;
-  final int min;
-  final int max;
-  final DiamondSliderLabelFormatter formatter;
-  final bool endsOnly;
-  final DiamondNodeLabelBuilder? builder;
-  final bool cache;
-  final TextStyle style;
-  final double startInset;
-  final double endInset;
-
-  @override
-  State<_ScaleLabels> createState() => _ScaleLabelsState();
-}
-
-class _ScaleLabelsState extends State<_ScaleLabels> {
-  // The slider rebuilds on every step of a drag, but the labels depend on none
-  // of that — so they and their measured height are kept until an input that
-  // matters changes, rather than re-laid-out each frame.
-  Map<int, String> _labels = const <int, String>{};
-  double _height = 0;
-  Object? _key;
-  DiamondSliderLabelFormatter? _formatter;
-
-  Widget? _cached;
-  Object? _cachedKey;
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    _cached = null;
-  }
-
-  Widget _cachedBuild(BuildContext context) {
-    final Object key = (
-      widget.builder,
-      widget.nodes,
-      widget.min,
-      widget.max,
-      widget.endsOnly,
-      widget.startInset,
-      widget.endInset,
-      Directionality.of(context),
-    );
-    if (_cached == null || key != _cachedKey) {
-      _cachedKey = key;
-      _cached = _built(context);
-    }
-    return _cached!;
-  }
-
-  bool _shown(int i) => !widget.endsOnly || i == 0 || i == widget.nodes - 1;
-
-  void _refresh(BuildContext context) {
-    final TextDirection direction = Directionality.of(context);
-    final TextScaler scaler = MediaQuery.textScalerOf(context);
-    final Object key = (
-      widget.nodes,
-      widget.min,
-      widget.max,
-      widget.endsOnly,
-      widget.style,
-      direction,
-      scaler,
-    );
-    final bool sameLayout = key == _key;
-    if (sameLayout && widget.formatter == _formatter) return;
-    _key = key;
-    _formatter = widget.formatter;
-    final Map<int, String> labels = <int, String>{
-      for (int i = 0; i < widget.nodes; i++)
-        if (_shown(i))
-          i: widget.formatter(
-            DiamondPercentSlider.valueAtNode(
-              index: i,
-              nodes: widget.nodes,
-              min: widget.min,
-              max: widget.max,
-            ),
-          ),
-    };
-    // An inline formatter is a new function every build but says the same
-    // thing, so what it returns decides whether to measure again.
-    if (sameLayout && mapEquals(labels, _labels)) return;
-    _labels = labels;
-    // Every label is positioned, so the row needs a height of its own.
-    // Measured across all of them, since a formatter is free to return labels
-    // of differing heights (mixed scripts, a superscript, an emoji).
-    double height = 0;
-    for (final String label in _labels.values) {
-      final TextPainter probe = TextPainter(
-        text: TextSpan(text: label, style: widget.style),
-        textDirection: direction,
-        textScaler: scaler,
-        maxLines: 1,
-      )..layout();
-      if (probe.height > height) height = probe.height;
-      probe.dispose();
-    }
-    _height = height;
-  }
-
-  Widget _built(BuildContext context) {
-    final bool rtl = Directionality.of(context) == TextDirection.rtl;
-    return ExcludeSemantics(
-      child: Padding(
-        padding: EdgeInsetsDirectional.only(
-          start: widget.startInset,
-          end: widget.endInset,
-        ),
-        // The Stack is as tall as its tallest child, so the row needs no
-        // measuring; each Align puts its child's start at the node's share of
-        // the free width, and the translation moves it back by the rest of the
-        // way to being centred on the node.
-        child: Stack(
-          clipBehavior: Clip.none,
-          children: <Widget>[
-            for (int i = 0; i < widget.nodes; i++)
-              if (_shown(i))
-                Align(
-                  alignment: AlignmentDirectional(
-                    2 * i / (widget.nodes - 1) - 1,
-                    -1,
-                  ),
-                  heightFactor: 1,
-                  child: FractionalTranslation(
-                    translation: Offset(
-                      (rtl ? -1 : 1) * (i / (widget.nodes - 1) - 0.5),
-                      0,
-                    ),
-                    child: widget.builder!(
-                      context,
-                      i,
-                      DiamondPercentSlider.valueAtNode(
-                        index: i,
-                        nodes: widget.nodes,
-                        min: widget.min,
-                        max: widget.max,
-                      ),
-                    ),
-                  ),
-                ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    if (widget.builder != null) {
-      return widget.cache ? _cachedBuild(context) : _built(context);
-    }
-    _refresh(context);
-    final double height = _height;
-
-    // Decoration: the slider itself announces its value, and a screen reader
-    // reading the scale out as well would only be in the way.
-    return ExcludeSemantics(
-      child: Padding(
-        padding: EdgeInsetsDirectional.only(
-          start: widget.startInset,
-          end: widget.endInset,
-        ),
-        child: LayoutBuilder(
-          builder: (BuildContext context, BoxConstraints constraints) {
-            final double width = constraints.maxWidth;
-            return SizedBox(
-              width: width,
-              height: height,
-              child: Stack(
-                // The end labels are centred on the track's ends, so half of
-                // each hangs over the padding this widget sits inside.
-                clipBehavior: Clip.none,
-                children: <Widget>[
-                  for (final MapEntry<int, String> label in _labels.entries)
-                    // Directional, not `left`: under RTL the slider puts min
-                    // on the right, and the labels have to follow the values
-                    // rather than the pixels.
-                    PositionedDirectional(
-                      start: width * label.key / (widget.nodes - 1),
-                      top: 0,
-                      child: FractionalTranslation(
-                        translation: const Offset(-0.5, 0),
-                        child: Text(
-                          label.value,
-                          style: widget.style,
-                          maxLines: 1,
-                          softWrap: false,
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-            );
-          },
-        ),
-      ),
-    );
-  }
-}
