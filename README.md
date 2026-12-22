@@ -1,15 +1,20 @@
 # diamond_percent_slider
 
-**[Try the live demo →](https://ctrlaltdevelop.github.io/diamond_percent_slider/)** — the example app, running in your browser.
+<p align="center">
+  <a href="https://ctrlaltdev.me/diamond_percent_slider/">
+    <img src="https://img.shields.io/badge/%E2%96%B6_LIVE_DEMO-Try_it_in_your_browser-0175C2?style=for-the-badge&logo=flutter&logoColor=white&labelColor=0F172A" alt="Live demo: try it in your browser" height="44">
+  </a>
+</p>
 
 [![pub package](https://img.shields.io/pub/v/diamond_percent_slider.svg)](https://pub.dev/packages/diamond_percent_slider)
 [![pub points](https://img.shields.io/pub/points/diamond_percent_slider)](https://pub.dev/packages/diamond_percent_slider/score)
-[![CI](https://github.com/CtrlAltDevelop/diamond_percent_slider/actions/workflows/ci.yml/badge.svg)](https://github.com/CtrlAltDevelop/diamond_percent_slider/actions/workflows/ci.yml)
+[![pub likes](https://img.shields.io/pub/likes/diamond_percent_slider)](https://pub.dev/packages/diamond_percent_slider/score)
+[![CI](https://github.com/CtrlAltDevelop/diamond_percent_slider/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/CtrlAltDevelop/diamond_percent_slider/actions/workflows/ci.yml?query=branch%3Amain)
 [![license: BSD-3-Clause](https://img.shields.io/badge/license-BSD--3--Clause-blue.svg)](https://github.com/CtrlAltDevelop/diamond_percent_slider/blob/main/LICENSE)
-[![live demo](https://img.shields.io/badge/demo-live-brightgreen)](https://ctrlaltdevelop.github.io/diamond_percent_slider/)
-[![Dart](https://img.shields.io/badge/Dart-%5E3.12-0175C2.svg?logo=dart)](https://dart.dev)
-[![Flutter](https://img.shields.io/badge/Flutter-%E2%89%A53.44-02569B.svg?logo=flutter)](https://flutter.dev)
-[![last commit](https://img.shields.io/github/last-commit/CtrlAltDevelop/diamond_percent_slider.svg)](https://github.com/CtrlAltDevelop/diamond_percent_slider/commits)
+[![live demo](https://img.shields.io/badge/demo-live-brightgreen)](https://ctrlaltdev.me/diamond_percent_slider/)
+[![Dart](https://img.shields.io/badge/Dart-%5E3.12-0175C2?logo=dart&logoColor=white)](https://dart.dev)
+[![Flutter](https://img.shields.io/badge/Flutter-%E2%89%A53.44-02569B?logo=flutter&logoColor=white)](https://flutter.dev)
+[![last commit](https://img.shields.io/github/last-commit/CtrlAltDevelop/diamond_percent_slider/main)](https://github.com/CtrlAltDevelop/diamond_percent_slider/commits/main)
 
 A Material-style integer slider with a diamond track, diamond ticks and a
 thumb that gently tilts in the direction of travel. It is designed for
@@ -37,7 +42,17 @@ keyboard interaction and accessibility behaviour of Flutter's `Slider`.
 * `DiamondSliderController` animates the value from code with `animateTo`.
 * `pageStep` adds PageUp/PageDown keys; `semanticLabel` names the slider for
   screen readers.
-* `DiamondRangeSlider`, a two-thumb range version of the same scale.
+* `DiamondRangeSlider`, a two-thumb range version of the same scale, with
+  scale labels (`showLabels`), its own colours and `activeGradient`, and a
+  `minGap` / `maxGap` between the thumbs.
+* `axis: Axis.vertical`, rising from the bottom.
+* `tapLabelsToJump` moves the value to a tapped scale label.
+* `resetValue` returns to a default on a double tap of the thumb.
+* `fillOrigin` fills from a point such as zero on a negative-to-positive scale.
+* `softMax` caps what the user can reach below the end of the scale.
+* `nodeValues` puts the diamonds at your own, unevenly spaced values.
+* `DiamondSliderFormField` validates, saves and resets with a `Form`.
+* `cacheNodeLabels` keeps `nodeLabelBuilder` widgets between drag steps.
 * Public track, thumb, tick-mark and value-indicator shapes for use with a
   plain `Slider`.
 
@@ -45,7 +60,7 @@ keyboard interaction and accessibility behaviour of Flutter's `Slider`.
 
 ```yaml
 dependencies:
-  diamond_percent_slider: ">=1.5.0 <2.0.0"
+  diamond_percent_slider: ">=1.6.0 <2.0.0"
   material_ui: ">=1.0.0 <2.0.0"
 ```
 
@@ -124,6 +139,44 @@ DiamondPercentSlider(
   onChanged: (v) => setState(() => percent = v),
 )
 ```
+
+### Vertical, limits and forms
+
+```dart
+// A vertical slider needs a bounded height.
+SizedBox(
+  height: 240,
+  child: DiamondPercentSlider(
+    value: offset,
+    min: -50,
+    max: 50,
+    axis: Axis.vertical,
+    fillOrigin: 0,
+    softMax: 40,
+    resetValue: 0,
+    showLabels: true,
+    tapLabelsToJump: true,
+    onChanged: (v) => setState(() => offset = v),
+  ),
+)
+
+DiamondPercentSlider(
+  value: leverage,
+  min: 1,
+  max: 100,
+  nodeValues: const [1, 5, 10, 25, 100],
+  onChanged: (v) => setState(() => leverage = v),
+)
+
+DiamondSliderFormField(
+  initialValue: 10,
+  validator: (v) => v! > 50 ? 'Too much leverage' : null,
+  onSaved: (v) => leverage = v!,
+)
+```
+
+`cacheNodeLabels: true` is for a `nodeLabelBuilder` that is a stable function
+and does not read the host's own state.
 
 ### Formatting and localisation
 

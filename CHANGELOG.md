@@ -1,3 +1,31 @@
+## 1.6.0
+
+**Added**
+
+* `DiamondRangeSlider`: `showLabels`, `showEndLabelsOnly`, per-instance
+  colours, `labelStyle`, `activeGradient`, `minGap` and `maxGap`.
+* `DiamondPercentSlider`: `axis` (vertical), `tapLabelsToJump`, `resetValue`,
+  `fillOrigin`, `softMax`, `nodeValues` and `cacheNodeLabels`.
+* `DiamondSliderFormField`.
+* `DiamondSliderTrackShape.positions` and `.origin`, and
+  `DiamondSliderValueIndicatorShape.vertical`.
+
+**Performance**
+
+* Labels are not re-measured when an inline formatter returns the same text.
+* The thumb tilt repaints the slider instead of rebuilding it each frame.
+* A fully shown value bubble is painted without a layer.
+
+**Fixed**
+
+* `animateTo` completes when interrupted or when the slider is removed.
+* Disabling the slider stops a running `animateTo`.
+* A controller moved to another slider is no longer detached by the old one.
+  `DiamondSliderController.detach` takes an optional callback.
+* The range slider honours `indicatorTextStyle`.
+* A node that falls between two steps plays the node haptic on the step it
+  settles on.
+
 ## 1.5.0
 
 **Added**

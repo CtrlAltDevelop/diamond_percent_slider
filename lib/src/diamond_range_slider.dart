@@ -2,7 +2,9 @@ import 'package:flutter/services.dart' show HapticFeedback;
 import 'package:material_ui/material_ui.dart';
 
 import 'diamond_path.dart';
-import 'diamond_percent_slider.dart' show DiamondSliderLabelFormatter;
+import 'diamond_percent_slider.dart'
+    show DiamondPercentSlider, DiamondSliderLabelFormatter;
+import 'diamond_scale_labels.dart';
 import 'diamond_slider_shapes.dart';
 import 'diamond_slider_theme.dart';
 
@@ -37,11 +39,30 @@ class DiamondRangeSlider extends StatelessWidget {
     this.labelFormatter,
     this.semanticLabel,
     this.onChangeEnd,
+    this.minGap = 0,
+    this.maxGap,
+    this.showLabels = false,
+    this.showEndLabelsOnly = false,
+    this.activeColor,
+    this.activeGradient,
+    this.inactiveColor,
+    this.thumbColor,
+    this.thumbBorderColor,
+    this.indicatorColor,
+    this.labelStyle,
     super.key,
   }) : assert(max > min, 'max has to be above min'),
        assert(start <= end, 'start cannot be above end'),
        assert(step > 0, 'step has to be positive'),
        assert(nodes >= 2, 'a scale needs at least its two ends'),
+       assert(
+         minGap >= 0 && minGap <= max - min && minGap % step == 0,
+         'minGap has to be a multiple of step that fits the range',
+       ),
+       assert(
+         maxGap == null || (maxGap >= minGap && maxGap % step == 0),
+         'maxGap has to be a multiple of step, no smaller than minGap',
+       ),
        assert(
          (max - min) % step == 0,
          'step has to divide the range, or max is not reachable',
@@ -83,12 +104,75 @@ class DiamondRangeSlider extends StatelessWidget {
   /// A label for screen readers, read before the values.
   final String? semanticLabel;
 
+  /// The smallest distance a drag or key can leave between the thumbs. A
+  /// multiple of [step].
+  final int minGap;
+
+  /// The largest distance a drag or key can leave between the thumbs. A
+  /// multiple of [step]; null is no limit.
+  final int? maxGap;
+
+  /// Whether each node is labelled with the value at that point.
+  final bool showLabels;
+
+  /// Whether only the two end nodes are labelled. Needs [showLabels].
+  final bool showEndLabelsOnly;
+
+  /// Overrides the theme's active colour for this slider alone.
+  final Color? activeColor;
+
+  /// Paints the selected part of the track, and the nodes in it, with this
+  /// gradient laid across the whole track. Ignored while disabled.
+  final Gradient? activeGradient;
+
+  /// Overrides the theme's inactive colour for this slider alone.
+  final Color? inactiveColor;
+
+  /// Overrides the theme's thumb colour for this slider alone.
+  final Color? thumbColor;
+
+  /// Overrides the theme's thumb outline colour for this slider alone.
+  final Color? thumbBorderColor;
+
+  /// Overrides the theme's bubble colour for this slider alone.
+  final Color? indicatorColor;
+
+  /// Overrides the theme's label style for this slider alone.
+  final TextStyle? labelStyle;
+
   int _snap(double raw) =>
       (min + ((raw - min) / step).round() * step).clamp(min, max);
 
+  /// The snapped range for [raw], stopping whichever thumb left [lo]–[hi] at
+  /// the gap limits.
+  (int, int) _within(RangeValues raw, int lo, int hi) {
+    int s = _snap(raw.start);
+    int e = _snap(raw.end);
+    final int gap = (e - s).clamp(minGap, maxGap ?? max - min);
+    if (gap == e - s || (s == lo && e == hi)) return (s, e);
+    if (s != lo) {
+      s = (e - gap).clamp(min, max - gap);
+      e = s + gap;
+    } else {
+      e = (s + gap).clamp(min + gap, max);
+      s = e - gap;
+    }
+    return (s, e);
+  }
+
   @override
   Widget build(BuildContext context) {
-    final DiamondSliderTheme theme = DiamondSliderTheme.of(context);
+    final DiamondSliderTheme configured =
+        Theme.of(context).extension<DiamondSliderTheme>() ??
+        const DiamondSliderTheme();
+    final DiamondSliderTheme theme = DiamondSliderTheme.of(context).copyWith(
+      activeColor: activeColor,
+      inactiveColor: inactiveColor,
+      thumbColor: thumbColor,
+      thumbBorderColor: thumbBorderColor,
+      indicatorColor: indicatorColor,
+      labelStyle: labelStyle,
+    );
     final bool interactive = onChanged != null;
     final Color active = interactive
         ? theme.activeColor!
@@ -102,8 +186,7 @@ class DiamondRangeSlider extends StatelessWidget {
     final int hi = end.clamp(min, max);
 
     void changed(RangeValues raw) {
-      final int s = _snap(raw.start);
-      final int e = _snap(raw.end);
+      final (int s, int e) = _within(raw, lo, hi);
       if (s == lo && e == hi) return;
       if (enableFeedback) HapticFeedback.selectionClick();
       onChanged?.call(s, e);
@@ -126,19 +209,24 @@ class DiamondRangeSlider extends StatelessWidget {
           inactiveColor: inactive,
           nodeSize: theme.nodeSize,
           thickness: theme.trackThickness,
+          activeGradient: interactive ? activeGradient : null,
         ),
         rangeThumbShape: _DiamondRangeThumbShape(
           size: theme.thumbSize,
           color: interactive ? theme.thumbColor! : theme.disabledColor!,
           borderColor: interactive
-              ? theme.thumbBorderColor ?? theme.activeColor!
+              ? thumbBorderColor ??
+                    configured.thumbBorderColor ??
+                    theme.activeColor!
               : theme.disabledColor!,
           borderWidth: theme.thumbBorderWidth,
         ),
         rangeTickMarkShape: const _NoRangeTickMarks(),
         showValueIndicator: showValueIndicator,
         valueIndicatorColor: theme.indicatorColor,
-        valueIndicatorTextStyle: TextStyle(color: theme.indicatorTextColor),
+        valueIndicatorTextStyle: TextStyle(
+          color: theme.indicatorTextColor,
+        ).merge(theme.indicatorTextStyle),
       ),
       child: RangeSlider(
         values: RangeValues(lo.toDouble(), hi.toDouble()),
@@ -150,14 +238,64 @@ class DiamondRangeSlider extends StatelessWidget {
         onChanged: interactive ? changed : null,
         onChangeEnd: onChangeEnd == null
             ? null
-            : (RangeValues v) => onChangeEnd!(_snap(v.start), _snap(v.end)),
+            : (RangeValues v) {
+                final (int s, int e) = _within(v, lo, hi);
+                onChangeEnd!(s, e);
+              },
       ),
     );
 
-    final Widget boxed = RepaintBoundary(child: slider);
+    final Widget boxed = RepaintBoundary(
+      child: showLabels ? _labelled(context, theme, format, slider) : slider,
+    );
     return semanticLabel == null
         ? boxed
         : Semantics(label: semanticLabel, child: boxed);
+  }
+
+  Widget _labelled(
+    BuildContext context,
+    DiamondSliderTheme theme,
+    DiamondSliderLabelFormatter format,
+    Widget slider,
+  ) {
+    final double inset =
+        (theme.thumbSize > theme.overlayRadius * 2
+            ? theme.thumbSize
+            : theme.overlayRadius * 2) /
+        2;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[
+        slider,
+        SizedBox(height: theme.labelSpacing),
+        DiamondScaleLabels(
+          values: <int>[
+            for (int i = 0; i < nodes; i++)
+              DiamondPercentSlider.valueAtNode(
+                index: i,
+                nodes: nodes,
+                min: min,
+                max: max,
+              ),
+          ],
+          positions: <double>[for (int i = 0; i < nodes; i++) i / (nodes - 1)],
+          formatter: format,
+          endsOnly: showEndLabelsOnly,
+          style: (Theme.of(context).textTheme.bodySmall ?? const TextStyle())
+              .copyWith(
+                color: onChanged != null
+                    ? theme.labelColor
+                    : theme.disabledColor,
+                fontSize: 13,
+                fontWeight: FontWeight.w500,
+              )
+              .merge(theme.labelStyle),
+          startInset: inset,
+          endInset: inset,
+        ),
+      ],
+    );
   }
 }
 
@@ -169,8 +307,10 @@ class _DiamondRangeTrackShape extends RangeSliderTrackShape
     required this.inactiveColor,
     required this.nodeSize,
     required this.thickness,
+    this.activeGradient,
   });
 
+  final Gradient? activeGradient;
   final int nodes;
   final Color activeColor;
   final Color inactiveColor;
@@ -216,6 +356,8 @@ class _DiamondRangeTrackShape extends RangeSliderTrackShape
       inactiveColor: inactiveColor,
       activeStart: a,
       activeEnd: b,
+      activeGradient: activeGradient,
+      textDirection: textDirection,
     );
   }
 }

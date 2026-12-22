@@ -55,6 +55,8 @@ class DiamondSliderTrackShape extends SliderTrackShape
     this.nodeSize = 8,
     this.thickness = 2,
     this.activeGradient,
+    this.positions,
+    this.origin,
   }) : assert(nodes >= 2, 'a scale needs at least its two ends'),
        assert(nodeSize > 0),
        assert(thickness > 0);
@@ -78,6 +80,14 @@ class DiamondSliderTrackShape extends SliderTrackShape
   /// gradient, laid across the whole track, instead of [activeColor]. The
   /// gradient is mirrored under right-to-left text.
   final Gradient? activeGradient;
+
+  /// Where each node sits, from 0 at the minimum to 1 at the maximum, in
+  /// ascending order; [nodes] long. Null spaces them evenly.
+  final List<double>? positions;
+
+  /// Fill from this point, from 0 to 1, to the thumb instead of from the
+  /// minimum end.
+  final double? origin;
 
   @override
   void paint(
@@ -105,9 +115,16 @@ class DiamondSliderTrackShape extends SliderTrackShape
     // Everything between the near edge and the thumb is filled. Which edge is
     // near depends on the text direction, and the framework has already put
     // the thumb on the correct side for it.
+    final bool ltr = textDirection == TextDirection.ltr;
+    final double anchor = origin == null
+        ? (ltr ? track.left : track.right)
+        : (ltr
+              ? track.left + origin! * track.width
+              : track.right - origin! * track.width);
     paintDiamondScale(
       context.canvas,
       track,
+      positions: positions,
       nodes: nodes,
       nodeSize: nodeSize,
       thickness: thickness,
@@ -115,12 +132,8 @@ class DiamondSliderTrackShape extends SliderTrackShape
       inactiveColor: inactiveColor,
       activeGradient: activeGradient,
       textDirection: textDirection,
-      activeStart: textDirection == TextDirection.ltr
-          ? track.left
-          : thumbCenter.dx,
-      activeEnd: textDirection == TextDirection.ltr
-          ? thumbCenter.dx
-          : track.right,
+      activeStart: math.min(anchor, thumbCenter.dx),
+      activeEnd: math.max(anchor, thumbCenter.dx),
     );
   }
 }
@@ -139,6 +152,7 @@ void paintDiamondScale(
   required double activeEnd,
   Gradient? activeGradient,
   TextDirection textDirection = TextDirection.ltr,
+  List<double>? positions,
 }) {
   // Rounding slack, so a node sitting exactly under the thumb counts as
   // reached rather than falling on the wrong side of a float comparison.
@@ -171,10 +185,18 @@ void paintDiamondScale(
   }
 
   final double spacing = track.width / (nodes - 1);
+  final bool rtl = textDirection == TextDirection.rtl;
+  // Left to right on screen, whichever way the values run.
+  final List<double> centres = positions == null
+      ? List<double>.generate(nodes, (int i) => track.left + i * spacing)
+      : <double>[
+          for (final double share in rtl ? positions.reversed : positions)
+            track.left + (rtl ? 1 - share : share) * track.width,
+        ];
 
   for (int i = 0; i < nodes - 1; i++) {
-    final double start = track.left + i * spacing;
-    final double end = track.left + (i + 1) * spacing;
+    final double start = centres[i];
+    final double end = centres[i + 1];
     // Split into at most three runs, so a segment straddling the thumb is
     // part filled and part not.
     line(start, math.min(end, activeStart), inactiveLine);
@@ -183,7 +205,7 @@ void paintDiamondScale(
   }
 
   for (int i = 0; i < nodes; i++) {
-    final double cx = track.left + i * spacing;
+    final double cx = centres[i];
     final bool reached =
         cx >= activeStart - epsilon && cx <= activeEnd + epsilon;
     _drawDiamond(canvas, cx, cy, nodeSize, reached ? activeFill : inactiveFill);
@@ -319,6 +341,7 @@ class DiamondSliderValueIndicatorShape extends SliderComponentShape {
     this.gap = 8,
     this.padding = const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
     this.minWidth = 30,
+    this.vertical = false,
   }) : assert(radius >= 0),
        assert(minWidth >= 0);
 
@@ -336,6 +359,10 @@ class DiamondSliderValueIndicatorShape extends SliderComponentShape {
 
   /// The narrowest the bubble may be, however short its text.
   final double minWidth;
+
+  /// Whether the slider is turned a quarter anticlockwise, in which case the
+  /// bubble is turned back and sits to the left of the thumb.
+  final bool vertical;
 
   @override
   Size getPreferredSize(bool isEnabled, bool isDiscrete) =>
@@ -370,19 +397,29 @@ class DiamondSliderValueIndicatorShape extends SliderComponentShape {
 
     final Canvas canvas = context.canvas;
     final Size bubble = _sizeFor(labelPainter);
-    final Offset origin = Offset(
-      thumbCenter.dx - bubble.width / 2,
-      thumbCenter.dy - bubble.height - gap,
-    );
+    final Offset origin = vertical
+        ? thumbCenter + Offset(-bubble.width - gap, -bubble.height / 2)
+        : thumbCenter + Offset(-bubble.width / 2, -bubble.height - gap);
     final Rect rect = origin & bubble;
+    if (vertical) {
+      canvas
+        ..save()
+        ..translate(thumbCenter.dx, thumbCenter.dy)
+        ..rotate(math.pi / 2)
+        ..translate(-thumbCenter.dx, -thumbCenter.dy);
+    }
 
     // One layer for the whole bubble, so the text fades with the background
     // rather than appearing at full strength over a translucent box.
-    canvas
-      ..saveLayer(
+    // Only a partly faded bubble needs the layer; an opaque one looks the same
+    // without it.
+    if (t < 1) {
+      canvas.saveLayer(
         rect.inflate(radius),
         Paint()..color = const Color(0xFF000000).withValues(alpha: t),
-      )
+      );
+    }
+    canvas
       ..save()
       ..translate(thumbCenter.dx, thumbCenter.dy)
       ..scale(0.8 + 0.2 * t)
@@ -399,8 +436,8 @@ class DiamondSliderValueIndicatorShape extends SliderComponentShape {
             (bubble.height - labelPainter.height) / 2,
           ),
     );
-    canvas
-      ..restore()
-      ..restore();
+    canvas.restore();
+    if (t < 1) canvas.restore();
+    if (vertical) canvas.restore();
   }
 }
