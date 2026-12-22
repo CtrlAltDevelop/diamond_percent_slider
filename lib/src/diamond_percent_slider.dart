@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show mapEquals;
 import 'package:flutter/services.dart' show HapticFeedback, LogicalKeyboardKey;
 import 'package:material_ui/material_ui.dart';
 
@@ -73,6 +74,7 @@ class DiamondPercentSlider extends StatefulWidget {
     this.showValueIndicator,
     this.labelFormatter,
     this.nodeLabelBuilder,
+    this.cacheNodeLabels = false,
     this.indicatorFormatter,
     this.semanticFormatter,
     this.onChangeStart,
@@ -180,6 +182,15 @@ class DiamondPercentSlider extends StatefulWidget {
   /// [showEndLabelsOnly]. The row is as tall as its tallest widget.
   final DiamondNodeLabelBuilder? nodeLabelBuilder;
 
+  /// Whether the widgets from [nodeLabelBuilder] are kept between steps of a
+  /// drag instead of rebuilt on each.
+  ///
+  /// They are built again when the builder, the scale or anything the builder
+  /// read from its context changes. Turn it on only for a builder that does not
+  /// depend on the host's own state, such as the current value, and give it a
+  /// stable function: an inline closure is new every build and caches nothing.
+  final bool cacheNodeLabels;
+
   /// Formats the bubble above the thumb, when it should read differently from
   /// the scale labels.
   final DiamondSliderLabelFormatter? indicatorFormatter;
@@ -262,8 +273,15 @@ class DiamondPercentSlider extends StatefulWidget {
 }
 
 class _DiamondPercentSliderState extends State<DiamondPercentSlider>
-    with SingleTickerProviderStateMixin {
+    with TickerProviderStateMixin {
   late final AnimationController _glide = AnimationController(vsync: this);
+
+  late final AnimationController _leanController = AnimationController(
+    vsync: this,
+  )..addListener(_repaintThumb);
+  final Tween<double> _angles = Tween<double>();
+  Animation<double> _angle = kAlwaysDismissedAnimation;
+  final GlobalKey _sliderKey = GlobalKey();
   int _glideFrom = 0;
   int _glideTo = 0;
   Curve _glideCurve = Curves.linear;
@@ -372,7 +390,38 @@ class _DiamondPercentSliderState extends State<DiamondPercentSlider>
   void dispose() {
     widget.controller?.detach(_animateTo);
     _glide.dispose();
+    _leanController.dispose();
     super.dispose();
+  }
+
+  /// Points the thumb at [target], animating from wherever it is now.
+  void _aim(double target, Duration duration, Curve curve) {
+    final bool first = _angles.end == null;
+    if (!first && _angles.end == target) return;
+    _angles
+      ..begin = first ? target : _angle.value
+      ..end = target;
+    _angle = _angles.animate(
+      CurvedAnimation(parent: _leanController, curve: curve),
+    );
+    _leanController.duration = duration;
+    if (!first) _leanController.forward(from: 0);
+  }
+
+  /// Repaints the slider without rebuilding it. Its render object is a leaf,
+  /// so marking the leaves is enough.
+  void _repaintThumb() {
+    void visit(RenderObject object) {
+      var leaf = true;
+      object.visitChildren((RenderObject child) {
+        leaf = false;
+        visit(child);
+      });
+      if (leaf) object.markNeedsPaint();
+    }
+
+    final RenderObject? root = _sliderKey.currentContext?.findRenderObject();
+    if (root != null) visit(root);
   }
 
   void _lean(double direction) {
@@ -455,10 +504,6 @@ class _DiamondPercentSliderState extends State<DiamondPercentSlider>
         ? -1
         : 1;
 
-    // Only the thumb carries the angle, so the rest of the theme — and the
-    // Slider itself — is built once per build rather than once per tilt frame.
-    // Each frame then allocates one shape and one copyWith, and the Slider
-    // rebuilds because it depends on the SliderTheme above it.
     final SliderThemeData sliderTheme = SliderThemeData(
       // Non-transparent on purpose: BaseSliderTrackShape collapses the track
       // rect to zero height when both are transparent, and the nodes are
@@ -514,11 +559,23 @@ class _DiamondPercentSliderState extends State<DiamondPercentSlider>
               theme.activeColor!
         : theme.disabledColor!;
 
-    final Widget slider = TweenAnimationBuilder<double>(
-      tween: Tween<double>(end: _tilt * leanSign * theme.tiltAngle),
-      duration: theme.tiltDuration,
-      curve: theme.tiltCurve,
+    _aim(
+      _tilt * leanSign * theme.tiltAngle,
+      theme.tiltDuration,
+      theme.tiltCurve,
+    );
+    final Widget slider = SliderTheme(
+      data: sliderTheme.copyWith(
+        thumbShape: _LeaningThumbShape(
+          lean: _angle,
+          size: theme.thumbSize,
+          color: thumbColor,
+          borderColor: thumbBorderColor,
+          borderWidth: theme.thumbBorderWidth,
+        ),
+      ),
       child: Slider(
+        key: _sliderKey,
         value: _clampedValue.toDouble(),
         min: widget.min.toDouble(),
         max: widget.max.toDouble(),
@@ -536,19 +593,6 @@ class _DiamondPercentSliderState extends State<DiamondPercentSlider>
         onChangeStart: _interactive ? _handleChangeStart : null,
         onChangeEnd: _interactive ? _handleChangeEnd : null,
       ),
-      builder: (BuildContext context, double angle, Widget? child) =>
-          SliderTheme(
-            data: sliderTheme.copyWith(
-              thumbShape: DiamondSliderThumbShape(
-                size: theme.thumbSize,
-                color: thumbColor,
-                borderColor: thumbBorderColor,
-                borderWidth: theme.thumbBorderWidth,
-                angle: angle,
-              ),
-            ),
-            child: child!,
-          ),
     );
 
     if (!widget.showLabels) return _wrap(RepaintBoundary(child: slider));
@@ -587,6 +631,7 @@ class _DiamondPercentSliderState extends State<DiamondPercentSlider>
               formatter: _label,
               endsOnly: widget.showEndLabelsOnly,
               builder: widget.nodeLabelBuilder,
+              cache: widget.cacheNodeLabels,
               style: labelStyle,
               startInset: trackInset + (padding?.start ?? 0),
               endInset: trackInset + (padding?.end ?? 0),
@@ -612,6 +657,22 @@ class _DiamondPercentSliderState extends State<DiamondPercentSlider>
     final String? label = widget.semanticLabel;
     return label == null ? wrapped : Semantics(label: label, child: wrapped);
   }
+}
+
+/// The thumb, at whatever angle [lean] is on when it paints.
+class _LeaningThumbShape extends DiamondSliderThumbShape {
+  const _LeaningThumbShape({
+    required this.lean,
+    required super.color,
+    required super.borderColor,
+    required super.size,
+    required super.borderWidth,
+  });
+
+  final Animation<double> lean;
+
+  @override
+  double get angle => lean.value;
 }
 
 /// [insets] as start/end, for the given text direction.
@@ -641,6 +702,7 @@ class _ScaleLabels extends StatefulWidget {
     required this.formatter,
     required this.endsOnly,
     required this.builder,
+    required this.cache,
     required this.style,
     required this.startInset,
     required this.endInset,
@@ -652,6 +714,7 @@ class _ScaleLabels extends StatefulWidget {
   final DiamondSliderLabelFormatter formatter;
   final bool endsOnly;
   final DiamondNodeLabelBuilder? builder;
+  final bool cache;
   final TextStyle style;
   final double startInset;
   final double endInset;
@@ -667,6 +730,34 @@ class _ScaleLabelsState extends State<_ScaleLabels> {
   Map<int, String> _labels = const <int, String>{};
   double _height = 0;
   Object? _key;
+  DiamondSliderLabelFormatter? _formatter;
+
+  Widget? _cached;
+  Object? _cachedKey;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _cached = null;
+  }
+
+  Widget _cachedBuild(BuildContext context) {
+    final Object key = (
+      widget.builder,
+      widget.nodes,
+      widget.min,
+      widget.max,
+      widget.endsOnly,
+      widget.startInset,
+      widget.endInset,
+      Directionality.of(context),
+    );
+    if (_cached == null || key != _cachedKey) {
+      _cachedKey = key;
+      _cached = _built(context);
+    }
+    return _cached!;
+  }
 
   bool _shown(int i) => !widget.endsOnly || i == 0 || i == widget.nodes - 1;
 
@@ -677,15 +768,16 @@ class _ScaleLabelsState extends State<_ScaleLabels> {
       widget.nodes,
       widget.min,
       widget.max,
-      widget.formatter,
       widget.endsOnly,
       widget.style,
       direction,
       scaler,
     );
-    if (key == _key) return;
+    final bool sameLayout = key == _key;
+    if (sameLayout && widget.formatter == _formatter) return;
     _key = key;
-    _labels = <int, String>{
+    _formatter = widget.formatter;
+    final Map<int, String> labels = <int, String>{
       for (int i = 0; i < widget.nodes; i++)
         if (_shown(i))
           i: widget.formatter(
@@ -697,6 +789,10 @@ class _ScaleLabelsState extends State<_ScaleLabels> {
             ),
           ),
     };
+    // An inline formatter is a new function every build but says the same
+    // thing, so what it returns decides whether to measure again.
+    if (sameLayout && mapEquals(labels, _labels)) return;
+    _labels = labels;
     // Every label is positioned, so the row needs a height of its own.
     // Measured across all of them, since a formatter is free to return labels
     // of differing heights (mixed scripts, a superscript, an emoji).
@@ -762,7 +858,9 @@ class _ScaleLabelsState extends State<_ScaleLabels> {
 
   @override
   Widget build(BuildContext context) {
-    if (widget.builder != null) return _built(context);
+    if (widget.builder != null) {
+      return widget.cache ? _cachedBuild(context) : _built(context);
+    }
     _refresh(context);
     final double height = _height;
 

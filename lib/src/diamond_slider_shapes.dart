@@ -378,11 +378,15 @@ class DiamondSliderValueIndicatorShape extends SliderComponentShape {
 
     // One layer for the whole bubble, so the text fades with the background
     // rather than appearing at full strength over a translucent box.
-    canvas
-      ..saveLayer(
+    // Only a partly faded bubble needs the layer; an opaque one looks the same
+    // without it.
+    if (t < 1) {
+      canvas.saveLayer(
         rect.inflate(radius),
         Paint()..color = const Color(0xFF000000).withValues(alpha: t),
-      )
+      );
+    }
+    canvas
       ..save()
       ..translate(thumbCenter.dx, thumbCenter.dy)
       ..scale(0.8 + 0.2 * t)
@@ -399,8 +403,7 @@ class DiamondSliderValueIndicatorShape extends SliderComponentShape {
             (bubble.height - labelPainter.height) / 2,
           ),
     );
-    canvas
-      ..restore()
-      ..restore();
+    canvas.restore();
+    if (t < 1) canvas.restore();
   }
 }
