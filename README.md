@@ -60,7 +60,7 @@ keyboard interaction and accessibility behaviour of Flutter's `Slider`.
 
 ```yaml
 dependencies:
-  diamond_percent_slider: ">=1.6.0 <2.0.0"
+  diamond_percent_slider: ">=1.6.1 <2.0.0"
   material_ui: ">=1.0.0 <2.0.0"
 ```
 
