@@ -210,7 +210,7 @@ can lower `nodes` alongside it.
 ## Development
 
 Run `flutter analyze` and `flutter test` from the package root. CI runs both
-on every push and pull request, plus `dart format`, the example, a CHANGELOG
+on every pull request into `main`, plus `dart format`, the example, a CHANGELOG
 entry for the version in `pubspec.yaml` and `pana` with no points lost — the
 shared gate in
 [CtrlAltDevelop/ci-workflows](https://github.com/CtrlAltDevelop/ci-workflows).
