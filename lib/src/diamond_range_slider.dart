@@ -1,9 +1,16 @@
+import 'dart:async' show scheduleMicrotask;
+import 'dart:math' as math;
+
 import 'package:flutter/services.dart' show HapticFeedback;
 import 'package:material_ui/material_ui.dart';
 
 import 'diamond_path.dart';
 import 'diamond_percent_slider.dart'
-    show DiamondPercentSlider, DiamondSliderLabelFormatter;
+    show
+        DiamondNodeLabelBuilder,
+        DiamondPercentSlider,
+        DiamondSliderLabelFormatter;
+import 'diamond_range_slider_controller.dart';
 import 'diamond_scale_labels.dart';
 import 'diamond_slider_shapes.dart';
 import 'diamond_slider_theme.dart';
@@ -50,6 +57,13 @@ class DiamondRangeSlider extends StatelessWidget {
     this.thumbBorderColor,
     this.indicatorColor,
     this.labelStyle,
+    this.axis = Axis.horizontal,
+    this.snapToNodes = false,
+    this.nodeFeedback = false,
+    this.nodeValues,
+    this.nodeLabelBuilder,
+    this.onChangeStart,
+    this.controller,
     super.key,
   }) : assert(max > min, 'max has to be above min'),
        assert(start <= end, 'start cannot be above end'),
@@ -79,6 +93,31 @@ class DiamondRangeSlider extends StatelessWidget {
 
   /// Called with the range a drag ended on.
   final DiamondRangeChanged? onChangeEnd;
+
+  /// Called with the range a drag started from.
+  final DiamondRangeChanged? onChangeStart;
+
+  /// Which way the scale runs. A vertical slider has [min] at the bottom,
+  /// labels beside the track, and needs a bounded height.
+  final Axis axis;
+
+  /// Whether releasing a thumb settles the range on the nearest scale nodes,
+  /// unless that would break [minGap] or [maxGap].
+  final bool snapToNodes;
+
+  /// Whether a thumb landing on a scale node plays a stronger haptic. Needs
+  /// [enableFeedback].
+  final bool nodeFeedback;
+
+  /// The values that get a diamond, in place of [nodes] evenly spaced ones.
+  /// Strictly ascending, starting at [min] and ending at [max].
+  final List<int>? nodeValues;
+
+  /// Builds each node's label as a widget instead of text. Needs [showLabels].
+  final DiamondNodeLabelBuilder? nodeLabelBuilder;
+
+  /// Lets the host animate the range from code.
+  final DiamondRangeSliderController? controller;
 
   /// The lowest value.
   final int min;
@@ -160,8 +199,43 @@ class DiamondRangeSlider extends StatelessWidget {
     return (s, e);
   }
 
+  List<int> get _nodes =>
+      nodeValues ??
+      List<int>.generate(
+        nodes,
+        (int i) => DiamondPercentSlider.valueAtNode(
+          index: i,
+          nodes: nodes,
+          min: min,
+          max: max,
+        ),
+      );
+
+  List<double> get _positions => nodeValues == null
+      ? List<double>.generate(nodes, (int i) => i / (nodes - 1))
+      : <double>[for (final int v in nodeValues!) (v - min) / (max - min)];
+
+  bool _onNode(int value) =>
+      _nodes.any((int n) => _snap(n.toDouble()) == value);
+
+  int _nearestNode(int value) => _snap(
+    _nodes
+        .reduce((int a, int b) => (a - value).abs() < (b - value).abs() ? a : b)
+        .toDouble(),
+  );
+
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => _RangeHost(slider: this);
+
+  Widget _build(
+    BuildContext context, {
+    required bool Function() fromPointer,
+    required VoidCallback onUser,
+  }) {
+    assert(
+      diamondNodeValuesAreValid(nodeValues, min, max),
+      'nodeValues has to ascend from min to max',
+    );
     final DiamondSliderTheme configured =
         Theme.of(context).extension<DiamondSliderTheme>() ??
         const DiamondSliderTheme();
@@ -188,9 +262,36 @@ class DiamondRangeSlider extends StatelessWidget {
     void changed(RangeValues raw) {
       final (int s, int e) = _within(raw, lo, hi);
       if (s == lo && e == hi) return;
-      if (enableFeedback) HapticFeedback.selectionClick();
+      onUser();
+      if (enableFeedback) {
+        if (nodeFeedback &&
+            ((s != lo && _onNode(s)) || (e != hi && _onNode(e)))) {
+          HapticFeedback.mediumImpact();
+        } else {
+          HapticFeedback.selectionClick();
+        }
+      }
       onChanged?.call(s, e);
     }
+
+    void ended(RangeValues raw) {
+      var (int s, int e) = _within(raw, lo, hi);
+      // Only a release settles. RangeSlider does not end a change on a key
+      // press today, but Slider does.
+      if (snapToNodes && fromPointer()) {
+        final int a = _nearestNode(s);
+        final int b = _nearestNode(e);
+        if ((a != s || b != e) &&
+            b - a >= minGap &&
+            b - a <= (maxGap ?? max - min)) {
+          (s, e) = (a, b);
+          onChanged?.call(s, e);
+        }
+      }
+      onChangeEnd?.call(s, e);
+    }
+
+    final bool vertical = axis == Axis.vertical;
 
     final Widget slider = SliderTheme(
       data: SliderThemeData(
@@ -204,7 +305,8 @@ class DiamondRangeSlider extends StatelessWidget {
           overlayRadius: theme.overlayRadius,
         ),
         rangeTrackShape: _DiamondRangeTrackShape(
-          nodes: nodes,
+          nodes: nodeValues?.length ?? nodes,
+          positions: nodeValues == null ? null : _positions,
           activeColor: active,
           inactiveColor: inactive,
           nodeSize: theme.nodeSize,
@@ -223,6 +325,18 @@ class DiamondRangeSlider extends StatelessWidget {
         ),
         rangeTickMarkShape: const _NoRangeTickMarks(),
         showValueIndicator: showValueIndicator,
+        rangeValueIndicatorShape: vertical
+            ? _VerticalRangeBubble(
+                DiamondSliderValueIndicatorShape(
+                  color: theme.indicatorColor!,
+                  radius: theme.indicatorRadius,
+                  gap: theme.indicatorGap,
+                  padding: theme.indicatorPadding,
+                  minWidth: theme.indicatorMinWidth,
+                  vertical: true,
+                ),
+              )
+            : null,
         valueIndicatorColor: theme.indicatorColor,
         valueIndicatorTextStyle: TextStyle(
           color: theme.indicatorTextColor,
@@ -236,17 +350,27 @@ class DiamondRangeSlider extends StatelessWidget {
         labels: RangeLabels(format(lo), format(hi)),
         semanticFormatterCallback: (double v) => format(_snap(v)),
         onChanged: interactive ? changed : null,
-        onChangeEnd: onChangeEnd == null
+        onChangeStart: onChangeStart == null
             ? null
-            : (RangeValues v) {
-                final (int s, int e) = _within(v, lo, hi);
-                onChangeEnd!(s, e);
-              },
+            : (RangeValues v) => onChangeStart!(_snap(v.start), _snap(v.end)),
+        onChangeEnd: interactive ? ended : null,
       ),
     );
-
+    final Widget track = vertical
+        ? SizedBox(
+            width: kMinInteractiveDimension,
+            child: RotatedBox(
+              quarterTurns: 3,
+              // Left to right inside, so that min ends up at the bottom.
+              child: Directionality(
+                textDirection: TextDirection.ltr,
+                child: slider,
+              ),
+            ),
+          )
+        : slider;
     final Widget boxed = RepaintBoundary(
-      child: showLabels ? _labelled(context, theme, format, slider) : slider,
+      child: showLabels ? _labelled(context, theme, format, track) : track,
     );
     return semanticLabel == null
         ? boxed
@@ -264,39 +388,191 @@ class DiamondRangeSlider extends StatelessWidget {
             ? theme.thumbSize
             : theme.overlayRadius * 2) /
         2;
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: <Widget>[
-        slider,
-        SizedBox(height: theme.labelSpacing),
-        DiamondScaleLabels(
-          values: <int>[
-            for (int i = 0; i < nodes; i++)
-              DiamondPercentSlider.valueAtNode(
-                index: i,
-                nodes: nodes,
-                min: min,
-                max: max,
-              ),
-          ],
-          positions: <double>[for (int i = 0; i < nodes; i++) i / (nodes - 1)],
-          formatter: format,
-          endsOnly: showEndLabelsOnly,
-          style: (Theme.of(context).textTheme.bodySmall ?? const TextStyle())
-              .copyWith(
-                color: onChanged != null
-                    ? theme.labelColor
-                    : theme.disabledColor,
-                fontSize: 13,
-                fontWeight: FontWeight.w500,
-              )
-              .merge(theme.labelStyle),
-          startInset: inset,
-          endInset: inset,
-        ),
-      ],
+    final bool vertical = axis == Axis.vertical;
+    final Widget labels = DiamondScaleLabels(
+      values: _nodes,
+      positions: _positions,
+      formatter: format,
+      builder: nodeLabelBuilder,
+      endsOnly: showEndLabelsOnly,
+      axis: axis,
+      style: (Theme.of(context).textTheme.bodySmall ?? const TextStyle())
+          .copyWith(
+            color: onChanged != null ? theme.labelColor : theme.disabledColor,
+            fontSize: 13,
+            fontWeight: FontWeight.w500,
+          )
+          .merge(theme.labelStyle),
+      startInset: inset,
+      endInset: inset,
     );
+    final List<Widget> children = <Widget>[
+      slider,
+      SizedBox.square(dimension: theme.labelSpacing),
+      labels,
+    ];
+    return vertical
+        ? Row(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: children,
+          )
+        : Column(mainAxisSize: MainAxisSize.min, children: children);
   }
+}
+
+/// Holds what a range slider needs between builds: the glide of its
+/// controller, and whether a change came from a pointer.
+class _RangeHost extends StatefulWidget {
+  const _RangeHost({required this.slider});
+
+  final DiamondRangeSlider slider;
+
+  @override
+  State<_RangeHost> createState() => _RangeHostState();
+}
+
+class _RangeHostState extends State<_RangeHost>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _glide = AnimationController(vsync: this)
+    ..addListener(_tick);
+  int _pointers = 0;
+  (int, int) _from = (0, 0);
+  (int, int) _to = (0, 0);
+  Curve _curve = Curves.linear;
+
+  DiamondRangeSlider get _slider => widget.slider;
+
+  (int, int) get _current => (
+    _slider.start.clamp(_slider.min, _slider.max),
+    _slider.end.clamp(_slider.min, _slider.max),
+  );
+
+  /// [start] and the gap to [end], each on a step and within the gap limits.
+  (int, int) _fit(double start, double end) {
+    final int step = _slider.step;
+    final int range = _slider.max - _slider.min;
+    // A maxGap wider than the scale would otherwise push a thumb off it.
+    final int gap = (((end - start) / step).round() * step).clamp(
+      _slider.minGap,
+      math.min(_slider.maxGap ?? range, range),
+    );
+    final int low = math.min(_slider._snap(start), _slider.max - gap);
+    return (low, low + gap);
+  }
+
+  Future<void> _animateTo(int start, int end, Duration duration, Curve curve) {
+    _glide.stop();
+    if (_slider.onChanged == null) return Future<void>.value();
+    _from = _current;
+    _to = _fit(start.toDouble(), end.toDouble());
+    _curve = curve;
+    _glide.duration = duration;
+    // A stopped TickerFuture never completes; `orCancel` turns that into an
+    // error, which here only means "interrupted".
+    return _glide.forward(from: 0).orCancel.onError<TickerCanceled>((_, _) {});
+  }
+
+  void _tick() {
+    final double t = _curve.transform(_glide.value);
+    double mix(int a, int b) => a + (b - a) * t;
+    // Fitted on the last tick too: the limits may have changed mid-glide.
+    final (int s, int e) = _fit(mix(_from.$1, _to.$1), mix(_from.$2, _to.$2));
+    if ((s, e) != _current) _slider.onChanged?.call(s, e);
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _slider.controller?.attach(_animateTo);
+  }
+
+  @override
+  void didUpdateWidget(_RangeHost oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.slider.controller != _slider.controller) {
+      oldWidget.slider.controller?.detach(_animateTo);
+      _slider.controller?.attach(_animateTo);
+    }
+    if (_slider.onChanged == null) _glide.stop();
+  }
+
+  @override
+  void dispose() {
+    _slider.controller?.detach(_animateTo);
+    _glide.dispose();
+    super.dispose();
+  }
+
+  void _release() => scheduleMicrotask(() => _pointers--);
+
+  @override
+  Widget build(BuildContext context) => Listener(
+    onPointerDown: (_) {
+      _pointers++;
+      _glide.stop();
+    },
+    onPointerUp: (_) => _release(),
+    onPointerCancel: (_) => _release(),
+    // A trackpad drag is a pan-zoom, with no pointer down.
+    onPointerPanZoomStart: (_) {
+      _pointers++;
+      _glide.stop();
+    },
+    onPointerPanZoomEnd: (_) => _release(),
+    child: _slider._build(
+      context,
+      fromPointer: () => _pointers > 0,
+      // Keys and screen readers interrupt a glide too, with no pointer down.
+      onUser: _glide.stop,
+    ),
+  );
+}
+
+/// The single slider's vertical bubble, for a range slider turned on its end.
+class _VerticalRangeBubble extends RangeSliderValueIndicatorShape {
+  const _VerticalRangeBubble(this.bubble);
+
+  final DiamondSliderValueIndicatorShape bubble;
+
+  @override
+  Size getPreferredSize(
+    bool isEnabled,
+    bool isDiscrete, {
+    required TextPainter labelPainter,
+    required double textScaleFactor,
+  }) => bubble.getPreferredSize(isEnabled, isDiscrete);
+
+  @override
+  void paint(
+    PaintingContext context,
+    Offset center, {
+    required Animation<double> activationAnimation,
+    required Animation<double> enableAnimation,
+    bool? isDiscrete,
+    bool? isOnTop,
+    required TextPainter labelPainter,
+    double? textScaleFactor,
+    Size? sizeWithOverflow,
+    RenderBox? parentBox,
+    required SliderThemeData sliderTheme,
+    TextDirection? textDirection,
+    double? value,
+    Thumb? thumb,
+  }) => bubble.paint(
+    context,
+    center,
+    activationAnimation: activationAnimation,
+    enableAnimation: enableAnimation,
+    isDiscrete: isDiscrete ?? true,
+    labelPainter: labelPainter,
+    parentBox: parentBox!,
+    sliderTheme: sliderTheme,
+    textDirection: textDirection ?? TextDirection.ltr,
+    value: value ?? 0,
+    textScaleFactor: textScaleFactor ?? 1,
+    sizeWithOverflow: sizeWithOverflow ?? Size.zero,
+  );
 }
 
 class _DiamondRangeTrackShape extends RangeSliderTrackShape
@@ -308,8 +584,10 @@ class _DiamondRangeTrackShape extends RangeSliderTrackShape
     required this.nodeSize,
     required this.thickness,
     this.activeGradient,
+    this.positions,
   });
 
+  final List<double>? positions;
   final Gradient? activeGradient;
   final int nodes;
   final Color activeColor;
@@ -358,6 +636,7 @@ class _DiamondRangeTrackShape extends RangeSliderTrackShape
       activeEnd: b,
       activeGradient: activeGradient,
       textDirection: textDirection,
+      positions: positions,
     );
   }
 }

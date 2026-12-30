@@ -1,7 +1,13 @@
 import 'dart:async' show Timer, scheduleMicrotask;
 import 'dart:math' as math;
 
-import 'package:flutter/gestures.dart' show kDoubleTapTimeout, kTouchSlop;
+import 'package:flutter/gestures.dart'
+    show
+        GestureBinding,
+        PointerScrollEvent,
+        PointerSignalEvent,
+        kDoubleTapTimeout,
+        kTouchSlop;
 import 'package:flutter/services.dart' show HapticFeedback, LogicalKeyboardKey;
 import 'package:material_ui/material_ui.dart';
 
@@ -84,7 +90,13 @@ class DiamondPercentSlider extends StatefulWidget {
     this.resetValue,
     this.fillOrigin,
     this.softMax,
+    this.softMin,
     this.nodeValues,
+    this.secondaryValue,
+    this.secondaryColor,
+    this.activeColorBuilder,
+    this.homeEndKeys = false,
+    this.enableScrollWheel = false,
     this.indicatorFormatter,
     this.semanticFormatter,
     this.onChangeStart,
@@ -118,6 +130,17 @@ class DiamondPercentSlider extends StatefulWidget {
        assert(
          softMax == null || (softMax >= min && softMax <= max),
          'softMax has to be on the scale',
+       ),
+       assert(
+         softMin == null || (softMin >= min && softMin <= (softMax ?? max)),
+         'softMin has to be on the scale, and no higher than softMax',
+       ),
+       assert(
+         softMin == null ||
+             softMax == null ||
+             softMin + (min - softMin) % step <=
+                 softMax - (softMax - min) % step,
+         'there has to be a step between softMin and softMax',
        ),
        assert(
          (max - min) % step == 0,
@@ -233,10 +256,36 @@ class DiamondPercentSlider extends StatefulWidget {
   /// above this is shown as given.
   final int? softMax;
 
+  /// The lowest value the user or [DiamondSliderController] can reach, when it
+  /// is above [min]. The counterpart of [softMax].
+  final int? softMin;
+
   /// The values that get a diamond, in place of [nodes] evenly spaced ones.
   /// Strictly ascending, starting at [min] and ending at [max]; each sits at its
   /// own point on the scale.
   final List<int>? nodeValues;
+
+  /// A second value shown on the track, as the span between it and the thumb —
+  /// an available balance, a buffered amount, a suggested level. Not
+  /// selectable, and clamped into [min]–[max].
+  final int? secondaryValue;
+
+  /// The colour of the [secondaryValue] span. Defaults to the active colour at
+  /// 40% opacity.
+  final Color? secondaryColor;
+
+  /// The active colour for a value, so the slider can turn red as leverage
+  /// rises. Wins over [activeColor]; [activeGradient] still paints over it.
+  final Color Function(int value)? activeColorBuilder;
+
+  /// Whether Home and End move to the lowest and highest reachable value while
+  /// the slider has focus.
+  final bool homeEndKeys;
+
+  /// Whether a mouse wheel over the slider moves it by one [step] a notch. Up,
+  /// or towards the end of the scale, raises the value. At the limit the event
+  /// is left to whatever scrolls behind.
+  final bool enableScrollWheel;
 
   /// Formats the bubble above the thumb, when it should read differently from
   /// the scale labels.
@@ -329,6 +378,10 @@ class _DiamondPercentSliderState extends State<DiamondPercentSlider>
   final Tween<double> _angles = Tween<double>();
   Animation<double> _angle = kAlwaysDismissedAnimation;
   CurvedAnimation? _leanCurve;
+
+  /// Pointers currently down on the slider, so that the end of a drag can be
+  /// told from the end of a key press.
+  int _pointers = 0;
   final GlobalKey _sliderKey = GlobalKey();
   int _glideFrom = 0;
   int _glideTo = 0;
@@ -368,19 +421,8 @@ class _DiamondPercentSliderState extends State<DiamondPercentSlider>
 
   double _share(int value) => (value - widget.min) / (widget.max - widget.min);
 
-  bool _nodesAreValid() {
-    final List<int>? values = widget.nodeValues;
-    if (values == null) return true;
-    if (values.length < 2 ||
-        values.first != widget.min ||
-        values.last != widget.max) {
-      return false;
-    }
-    for (int i = 1; i < values.length; i++) {
-      if (values[i] <= values[i - 1]) return false;
-    }
-    return true;
-  }
+  bool _nodesAreValid() =>
+      diamondNodeValuesAreValid(widget.nodeValues, widget.min, widget.max);
 
   bool get _interactive => widget.enabled && widget.onChanged != null;
 
@@ -402,12 +444,18 @@ class _DiamondPercentSliderState extends State<DiamondPercentSlider>
     return (widget.min + steps * widget.step).clamp(widget.min, widget.max);
   }
 
-  /// [_stepped], held at or below the last step within `softMax`.
+  /// [_stepped], held within the steps inside `softMin`–`softMax`.
   int _snap(double raw) {
-    final int? soft = widget.softMax;
-    if (soft == null) return _stepped(raw);
-    final int ceiling = soft - (soft - widget.min) % widget.step;
-    return math.min(_stepped(raw), ceiling);
+    int result = _stepped(raw);
+    final int? high = widget.softMax;
+    if (high != null) {
+      result = math.min(result, high - (high - widget.min) % widget.step);
+    }
+    final int? low = widget.softMin;
+    if (low != null) {
+      result = math.max(result, low + (widget.min - low) % widget.step);
+    }
+    return result;
   }
 
   /// The value of the scale node nearest [value].
@@ -436,14 +484,37 @@ class _DiamondPercentSliderState extends State<DiamondPercentSlider>
     widget.onChanged?.call(next);
   }
 
-  void _page(int direction) {
-    if (!_interactive) return;
-    final int target = (_clampedValue + direction * widget.pageStep!).clamp(
-      widget.min,
-      widget.max,
-    );
-    _moveTo(_snap(target.toDouble()));
+  /// Where moving by [delta] lands, or null where it would not move that way:
+  /// at a limit, or with a host value already beyond one.
+  int? _stepTarget(int delta) {
+    final int next = _snap((_clampedValue + delta).toDouble());
+    return (next - _clampedValue).sign == delta.sign ? next : null;
   }
+
+  void _moveBy(int delta) {
+    final int? next = _stepTarget(delta);
+    if (next != null) _jumpTo(next);
+  }
+
+  void _handleScroll(PointerSignalEvent event) {
+    if (event is! PointerScrollEvent || !_interactive) return;
+    final bool mirrored =
+        widget.axis == Axis.horizontal &&
+        Directionality.of(context) == TextDirection.rtl;
+    final Offset scroll = event.scrollDelta;
+    final double forward = scroll.dy != 0
+        ? -scroll.dy
+        : (mirrored ? -scroll.dx : scroll.dx);
+    if (forward == 0) return;
+    final int? next = _stepTarget(forward > 0 ? widget.step : -widget.step);
+    if (next == null) return;
+    GestureBinding.instance.pointerSignalResolver.register(
+      event,
+      (_) => _jumpTo(next),
+    );
+  }
+
+  void _releasePointer() => scheduleMicrotask(() => _pointers--);
 
   Future<void> _animateTo(int target, Duration duration, Curve curve) {
     _glide.stop();
@@ -530,10 +601,7 @@ class _DiamondPercentSliderState extends State<DiamondPercentSlider>
   );
 
   void _reset() {
-    if (!mounted || !_interactive) return;
-    final int target = _snap(widget.resetValue!.toDouble());
-    widget.onChanged?.call(target);
-    widget.onChangeEnd?.call(target);
+    if (mounted) _jumpTo(widget.resetValue!);
   }
 
   @override
@@ -609,13 +677,15 @@ class _DiamondPercentSliderState extends State<DiamondPercentSlider>
 
   void _handleChangeStart(double raw) {
     _glide.stop();
-    widget.onChangeStart?.call(_snap(raw));
+    widget.onChangeStart?.call(_stepped(raw));
   }
 
   void _handleChangeEnd(double raw) {
     _lean(0);
     int settled = _snap(raw);
-    if (widget.snapToNodes) {
+    // The arrow keys end a change on every press; snapping those would pull
+    // the value straight back to the node it just left.
+    if (widget.snapToNodes && _pointers > 0) {
       final int node = _snap(_nearestNode(settled).toDouble());
       if (node != settled) {
         settled = node;
@@ -634,7 +704,8 @@ class _DiamondPercentSliderState extends State<DiamondPercentSlider>
         Theme.of(context).extension<DiamondSliderTheme>() ??
         const DiamondSliderTheme();
     final DiamondSliderTheme theme = DiamondSliderTheme.of(context).copyWith(
-      activeColor: widget.activeColor,
+      activeColor:
+          widget.activeColorBuilder?.call(_clampedValue) ?? widget.activeColor,
       inactiveColor: widget.inactiveColor,
       thumbColor: widget.thumbColor,
       thumbBorderColor: widget.thumbBorderColor,
@@ -686,6 +757,9 @@ class _DiamondPercentSliderState extends State<DiamondPercentSlider>
         nodeSize: theme.nodeSize,
         thickness: theme.trackThickness,
         activeGradient: _interactive ? widget.activeGradient : null,
+        secondaryColor: _interactive
+            ? widget.secondaryColor ?? active.withValues(alpha: 0.4)
+            : inactive.withValues(alpha: active.a),
       ),
       overlayShape: RoundSliderOverlayShape(overlayRadius: theme.overlayRadius),
       // The scale already shows every node it means to; a mark per division on
@@ -773,6 +847,9 @@ class _DiamondPercentSliderState extends State<DiamondPercentSlider>
         min: widget.min.toDouble(),
         max: widget.max.toDouble(),
         divisions: _divisions,
+        secondaryTrackValue: widget.secondaryValue
+            ?.clamp(widget.min, widget.max)
+            .toDouble(),
         label: _indicator(_clampedValue),
         focusNode: widget.focusNode,
         autofocus: widget.autofocus,
@@ -788,6 +865,16 @@ class _DiamondPercentSliderState extends State<DiamondPercentSlider>
       ),
     );
 
+    slider = Listener(
+      onPointerDown: (_) => _pointers++,
+      onPointerUp: (_) => _releasePointer(),
+      onPointerCancel: (_) => _releasePointer(),
+      // A trackpad drag is a pan-zoom, with no pointer down.
+      onPointerPanZoomStart: (_) => _pointers++,
+      onPointerPanZoomEnd: (_) => _releasePointer(),
+      onPointerSignal: widget.enableScrollWheel ? _handleScroll : null,
+      child: slider,
+    );
     if (widget.resetValue != null) {
       slider = _doubleTapToReset(
         slider,
@@ -855,11 +942,22 @@ class _DiamondPercentSliderState extends State<DiamondPercentSlider>
   /// Adds the page keys and the screen-reader label around [child].
   Widget _wrap(Widget child) {
     Widget wrapped = child;
-    if (widget.pageStep != null) {
+    final int? page = widget.pageStep;
+    if (page != null || widget.homeEndKeys) {
       wrapped = CallbackShortcuts(
         bindings: <ShortcutActivator, VoidCallback>{
-          const SingleActivator(LogicalKeyboardKey.pageUp): () => _page(1),
-          const SingleActivator(LogicalKeyboardKey.pageDown): () => _page(-1),
+          if (page != null) ...<ShortcutActivator, VoidCallback>{
+            const SingleActivator(LogicalKeyboardKey.pageUp): () =>
+                _moveBy(page),
+            const SingleActivator(LogicalKeyboardKey.pageDown): () =>
+                _moveBy(-page),
+          },
+          if (widget.homeEndKeys) ...<ShortcutActivator, VoidCallback>{
+            const SingleActivator(LogicalKeyboardKey.home): () =>
+                _moveBy(widget.min - _clampedValue),
+            const SingleActivator(LogicalKeyboardKey.end): () =>
+                _moveBy(widget.max - _clampedValue),
+          },
         },
         child: wrapped,
       );

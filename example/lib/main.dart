@@ -79,6 +79,11 @@ class _DemoPageState extends State<DemoPage> {
   int _leverage = 20;
   int _quarters = 50;
   int _tinted = 70;
+  int _risk = 30;
+  (int, int) _range = (20, 60);
+  (int, int) _band = (25, 75);
+  final DiamondRangeSliderController _rangeController =
+      DiamondRangeSliderController();
 
   @override
   Widget build(BuildContext context) {
@@ -161,6 +166,67 @@ class _DemoPageState extends State<DemoPage> {
                 activeColor: const Color(0xFF16A34A),
                 indicatorColor: const Color(0xFF16A34A),
                 onChanged: (int value) => setState(() => _tinted = value),
+              ),
+            ),
+            const SizedBox(height: 16),
+            DemoSection(
+              title: 'A risk picker',
+              note:
+                  'Turns red above 50x, cannot go below 5x, shows a suggested '
+                  '20x, and takes the wheel, Home and End.',
+              child: DiamondPercentSlider(
+                value: _risk,
+                softMin: 5,
+                secondaryValue: 20,
+                activeColorBuilder: (int value) => value > 50
+                    ? const Color(0xFFDC2626)
+                    : const Color(0xFF16A34A),
+                enableScrollWheel: true,
+                homeEndKeys: true,
+                showLabels: true,
+                labelFormatter: (int value) => '${value}x',
+                onChanged: (int value) => setState(() => _risk = value),
+              ),
+            ),
+            const SizedBox(height: 16),
+            DemoSection(
+              title: 'A range, driven from code',
+              note: '${_range.$1}% to ${_range.$2}%, settling on the diamonds.',
+              child: Column(
+                children: <Widget>[
+                  DiamondRangeSlider(
+                    start: _range.$1,
+                    end: _range.$2,
+                    controller: _rangeController,
+                    snapToNodes: true,
+                    nodeFeedback: true,
+                    showLabels: true,
+                    onChanged: (int start, int end) =>
+                        setState(() => _range = (start, end)),
+                  ),
+                  TextButton(
+                    onPressed: () => _rangeController.animateTo(25, 75),
+                    child: const Text('Middle half'),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 16),
+            DemoSection(
+              title: 'A vertical range',
+              note: 'The same scale on its end.',
+              child: SizedBox(
+                height: 220,
+                child: Center(
+                  child: DiamondRangeSlider(
+                    start: _band.$1,
+                    end: _band.$2,
+                    axis: Axis.vertical,
+                    showLabels: true,
+                    onChanged: (int start, int end) =>
+                        setState(() => _band = (start, end)),
+                  ),
+                ),
               ),
             ),
             const SizedBox(height: 16),
