@@ -4,6 +4,18 @@ import 'package:material_ui/material_ui.dart';
 import 'diamond_percent_slider.dart'
     show DiamondNodeLabelBuilder, DiamondSliderLabelFormatter;
 
+/// Whether [values] ascend strictly from [min] to [max]; null is fine.
+bool diamondNodeValuesAreValid(List<int>? values, int min, int max) {
+  if (values == null) return true;
+  if (values.length < 2 || values.first != min || values.last != max) {
+    return false;
+  }
+  for (int i = 1; i < values.length; i++) {
+    if (values[i] <= values[i - 1]) return false;
+  }
+  return true;
+}
+
 /// The values of a scale's nodes, laid out beside their diamonds. Internal to
 /// the package.
 class DiamondScaleLabels extends StatefulWidget {

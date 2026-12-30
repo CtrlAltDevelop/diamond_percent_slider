@@ -57,6 +57,7 @@ class DiamondSliderTrackShape extends SliderTrackShape
     this.activeGradient,
     this.positions,
     this.origin,
+    this.secondaryColor,
   }) : assert(nodes >= 2, 'a scale needs at least its two ends'),
        assert(nodeSize > 0),
        assert(thickness > 0);
@@ -88,6 +89,10 @@ class DiamondSliderTrackShape extends SliderTrackShape
   /// Fill from this point, from 0 to 1, to the thumb instead of from the
   /// minimum end.
   final double? origin;
+
+  /// Fills the span between the thumb and the slider's `secondaryTrackValue`
+  /// with this colour. Null leaves that value unpainted.
+  final Color? secondaryColor;
 
   @override
   void paint(
@@ -134,12 +139,22 @@ class DiamondSliderTrackShape extends SliderTrackShape
       textDirection: textDirection,
       activeStart: math.min(anchor, thumbCenter.dx),
       activeEnd: math.max(anchor, thumbCenter.dx),
+      secondaryColor: secondaryOffset == null ? null : secondaryColor,
+      secondaryStart: secondaryOffset == null
+          ? null
+          : math.min(thumbCenter.dx, secondaryOffset.dx),
+      secondaryEnd: secondaryOffset == null
+          ? null
+          : math.max(thumbCenter.dx, secondaryOffset.dx),
     );
   }
 }
 
 /// Paints the joined diamonds of a scale across [track], filled between
 /// [activeStart] and [activeEnd]. Shared by the single and range tracks.
+///
+/// With a [secondaryColor], the part of [secondaryStart]–[secondaryEnd] outside
+/// the filled part is drawn in it.
 void paintDiamondScale(
   Canvas canvas,
   Rect track, {
@@ -153,6 +168,9 @@ void paintDiamondScale(
   Gradient? activeGradient,
   TextDirection textDirection = TextDirection.ltr,
   List<double>? positions,
+  Color? secondaryColor,
+  double? secondaryStart,
+  double? secondaryEnd,
 }) {
   // Rounding slack, so a node sitting exactly under the thumb counts as
   // reached rather than falling on the wrong side of a float comparison.
@@ -184,6 +202,18 @@ void paintDiamondScale(
     canvas.drawLine(Offset(from, cy), Offset(to, cy), paint);
   }
 
+  final bool hasSecondary =
+      secondaryColor != null && secondaryStart != null && secondaryEnd != null;
+  final Paint? secondaryLine = hasSecondary
+      ? (Paint()
+          ..color = secondaryColor
+          ..strokeWidth = thickness
+          ..style = PaintingStyle.stroke)
+      : null;
+  final Paint? secondaryFill = hasSecondary
+      ? (Paint()..color = secondaryColor)
+      : null;
+
   final double spacing = track.width / (nodes - 1);
   final bool rtl = textDirection == TextDirection.rtl;
   // Left to right on screen, whichever way the values run.
@@ -202,13 +232,26 @@ void paintDiamondScale(
     line(start, math.min(end, activeStart), inactiveLine);
     line(math.max(start, activeStart), math.min(end, activeEnd), activeLine);
     line(math.max(start, activeEnd), end, inactiveLine);
+    if (secondaryLine != null) {
+      final double from = math.max(start, secondaryStart!);
+      final double to = math.min(end, secondaryEnd!);
+      line(from, math.min(to, activeStart), secondaryLine);
+      line(math.max(from, activeEnd), to, secondaryLine);
+    }
   }
 
   for (int i = 0; i < nodes; i++) {
     final double cx = centres[i];
     final bool reached =
         cx >= activeStart - epsilon && cx <= activeEnd + epsilon;
-    _drawDiamond(canvas, cx, cy, nodeSize, reached ? activeFill : inactiveFill);
+    final bool buffered =
+        secondaryFill != null &&
+        cx >= secondaryStart! - epsilon &&
+        cx <= secondaryEnd! + epsilon;
+    final Paint fill = reached
+        ? activeFill
+        : (buffered ? secondaryFill : inactiveFill);
+    _drawDiamond(canvas, cx, cy, nodeSize, fill);
   }
 }
 
@@ -397,9 +440,19 @@ class DiamondSliderValueIndicatorShape extends SliderComponentShape {
 
     final Canvas canvas = context.canvas;
     final Size bubble = _sizeFor(labelPainter);
+    // Kept on screen at the ends of a slider that sits near an edge.
+    double shift = 0;
+    if (!vertical &&
+        parentBox.attached &&
+        parentBox.hasSize &&
+        bubble.width < sizeWithOverflow.width) {
+      final double x = parentBox.localToGlobal(thumbCenter).dx;
+      final double half = bubble.width / 2;
+      shift = x.clamp(half, sizeWithOverflow.width - half) - x;
+    }
     final Offset origin = vertical
         ? thumbCenter + Offset(-bubble.width - gap, -bubble.height / 2)
-        : thumbCenter + Offset(-bubble.width / 2, -bubble.height - gap);
+        : thumbCenter + Offset(shift - bubble.width / 2, -bubble.height - gap);
     final Rect rect = origin & bubble;
     if (vertical) {
       canvas

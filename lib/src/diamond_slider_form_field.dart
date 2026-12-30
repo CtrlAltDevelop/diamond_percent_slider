@@ -13,7 +13,8 @@ import 'diamond_percent_slider.dart';
 /// )
 /// ```
 class DiamondSliderFormField extends FormField<int> {
-  /// Creates a slider form field. [initialValue] defaults to [min], and
+  /// Creates a slider form field. [initialValue] defaults to [min] and is
+  /// clamped into [min]–[max], and
   /// [onChanged] is optional: the field holds the value itself.
   DiamondSliderFormField({
     int? initialValue,
@@ -33,7 +34,7 @@ class DiamondSliderFormField extends FormField<int> {
     super.restorationId,
     super.key,
   }) : super(
-         initialValue: initialValue ?? min,
+         initialValue: (initialValue ?? min).clamp(min, max),
          builder: (FormFieldState<int> field) {
            final DiamondSliderFormField widget =
                field.widget as DiamondSliderFormField;
