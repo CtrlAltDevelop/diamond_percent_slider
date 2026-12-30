@@ -53,6 +53,14 @@ keyboard interaction and accessibility behaviour of Flutter's `Slider`.
 * `nodeValues` puts the diamonds at your own, unevenly spaced values.
 * `DiamondSliderFormField` validates, saves and resets with a `Form`.
 * `cacheNodeLabels` keeps `nodeLabelBuilder` widgets between drag steps.
+* `softMin`, the lower counterpart of `softMax`.
+* `secondaryValue` shows a second value on the track, in `secondaryColor`.
+* `activeColorBuilder` colours the slider by its value.
+* `homeEndKeys` and `enableScrollWheel` for keyboard and mouse users.
+* The range slider also runs vertically and takes `snapToNodes`,
+  `nodeFeedback`, `nodeValues`, `nodeLabelBuilder` and `onChangeStart`.
+* `DiamondRangeSliderController` animates a range from code.
+* `DiamondRangeSliderFormField` for a range inside a `Form`.
 * Public track, thumb, tick-mark and value-indicator shapes for use with a
   plain `Slider`.
 
@@ -177,6 +185,55 @@ DiamondSliderFormField(
 
 `cacheNodeLabels: true` is for a `nodeLabelBuilder` that is a stable function
 and does not read the host's own state.
+
+### Risk colours, a second value, desktop input
+
+```dart
+DiamondPercentSlider(
+  value: leverage,
+  softMin: 5,
+  secondaryValue: suggested,
+  activeColorBuilder: (v) => v > 50 ? Colors.red : Colors.green,
+  homeEndKeys: true,
+  enableScrollWheel: true,
+  onChanged: (v) => setState(() => leverage = v),
+)
+```
+
+A wheel over the slider moves it one `step` a notch; at a limit the scroll is
+left to whatever is behind.
+
+### More on ranges
+
+```dart
+final controller = DiamondRangeSliderController();
+
+DiamondRangeSlider(
+  start: low,
+  end: high,
+  controller: controller,
+  snapToNodes: true,
+  nodeFeedback: true,
+  nodeValues: const [0, 10, 25, 50, 100],
+  showLabels: true,
+  onChangeStart: (s, e) {},
+  onChanged: (s, e) => setState(() {
+    low = s;
+    high = e;
+  }),
+)
+
+controller.animateTo(10, 50);
+
+DiamondRangeSliderFormField(
+  initialStart: 20,
+  initialEnd: 60,
+  validator: (range) => range!.$2 - range.$1 < 10 ? 'Too narrow' : null,
+  onSaved: (range) => limits = range!,
+)
+```
+
+Give it `axis: Axis.vertical` and a bounded height for an upright range.
 
 ### Formatting and localisation
 

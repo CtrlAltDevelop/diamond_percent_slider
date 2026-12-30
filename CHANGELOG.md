@@ -1,3 +1,37 @@
+## Unreleased
+
+**Added**
+
+* `DiamondPercentSlider`: `softMin`, `secondaryValue`, `secondaryColor`,
+  `activeColorBuilder`, `homeEndKeys` and `enableScrollWheel`.
+* `DiamondRangeSlider`: `axis` (vertical), `snapToNodes`, `nodeFeedback`,
+  `nodeValues`, `nodeLabelBuilder`, `onChangeStart` and `controller`.
+* `DiamondRangeSliderController` and `DiamondRangeSliderFormField`.
+* `DiamondSliderTrackShape.secondaryColor`, and `paintDiamondScale` takes a
+  secondary span.
+
+**Performance**
+
+* The tilt disposes each animation it replaces, instead of leaving one more
+  listener on the controller every time the drag changes direction.
+* `DiamondSliderTheme` has value equality, so an equal theme built inline no
+  longer counts as a theme change.
+
+**Fixed**
+
+* Arrow keys and screen-reader steps are no longer snapped straight back by
+  `snapToNodes`.
+* PageUp and PageDown no longer leave the thumb tilted. They now report
+  `onChangeStart` and `onChangeEnd`, as the arrow keys do.
+* PageUp no longer lowers a value that is already above `softMax`.
+* `onChangeStart` reports the real value when it is above `softMax`.
+* The value bubble stays on screen at the ends of a horizontal slider near a
+  screen edge.
+* `DiamondSliderFormField` clamps `initialValue`, so it never saves a value off
+  the scale.
+* A double tap to `resetValue` reports `onChangeStart`, ticks like any other
+  change, stops a running `animateTo`, and does nothing when already there.
+
 ## 1.6.1
 
 No change to the package's API or behaviour.
