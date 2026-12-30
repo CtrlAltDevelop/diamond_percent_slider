@@ -397,9 +397,19 @@ class DiamondSliderValueIndicatorShape extends SliderComponentShape {
 
     final Canvas canvas = context.canvas;
     final Size bubble = _sizeFor(labelPainter);
+    // Kept on screen at the ends of a slider that sits near an edge.
+    double shift = 0;
+    if (!vertical &&
+        parentBox.attached &&
+        parentBox.hasSize &&
+        bubble.width < sizeWithOverflow.width) {
+      final double x = parentBox.localToGlobal(thumbCenter).dx;
+      final double half = bubble.width / 2;
+      shift = x.clamp(half, sizeWithOverflow.width - half) - x;
+    }
     final Offset origin = vertical
         ? thumbCenter + Offset(-bubble.width - gap, -bubble.height / 2)
-        : thumbCenter + Offset(-bubble.width / 2, -bubble.height - gap);
+        : thumbCenter + Offset(shift - bubble.width / 2, -bubble.height - gap);
     final Rect rect = origin & bubble;
     if (vertical) {
       canvas
