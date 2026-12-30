@@ -1,5 +1,6 @@
 import 'dart:ui' show lerpDouble;
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:material_ui/material_ui.dart';
 
 /// Colours, metrics and motion for `DiamondPercentSlider` and the shapes it
@@ -235,6 +236,48 @@ class DiamondSliderTheme extends ThemeExtension<DiamondSliderTheme> {
     tiltDuration: tiltDuration ?? this.tiltDuration,
     tiltCurve: tiltCurve ?? this.tiltCurve,
   );
+
+  List<Object?> get _fields => <Object?>[
+    activeColor,
+    inactiveColor,
+    disabledColor,
+    thumbColor,
+    thumbBorderColor,
+    indicatorColor,
+    indicatorTextColor,
+    labelColor,
+    overlayColor,
+    thumbBorderWidth,
+    thumbSize,
+    nodeSize,
+    trackThickness,
+    overlayRadius,
+    indicatorRadius,
+    indicatorGap,
+    indicatorPadding,
+    indicatorMinWidth,
+    labelSpacing,
+    labelStyle,
+    indicatorTextStyle,
+    disabledOpacity,
+    tiltAngle,
+    tiltDuration,
+    tiltCurve,
+  ];
+
+  // Without these, a theme built inline is "changed" on every app rebuild and
+  // MaterialApp runs its theme animation for nothing. A subclass may have
+  // fields this cannot see, so it keeps identity.
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is DiamondSliderTheme &&
+          runtimeType == DiamondSliderTheme &&
+          other.runtimeType == DiamondSliderTheme &&
+          listEquals(other._fields, _fields);
+
+  @override
+  int get hashCode => Object.hashAll(_fields);
 
   @override
   DiamondSliderTheme lerp(DiamondSliderTheme? other, double t) {

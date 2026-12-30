@@ -328,6 +328,7 @@ class _DiamondPercentSliderState extends State<DiamondPercentSlider>
   )..addListener(_repaintThumb);
   final Tween<double> _angles = Tween<double>();
   Animation<double> _angle = kAlwaysDismissedAnimation;
+  CurvedAnimation? _leanCurve;
   final GlobalKey _sliderKey = GlobalKey();
   int _glideFrom = 0;
   int _glideTo = 0;
@@ -547,6 +548,7 @@ class _DiamondPercentSliderState extends State<DiamondPercentSlider>
   void dispose() {
     widget.controller?.detach(_animateTo);
     _glide.dispose();
+    _leanCurve?.dispose();
     _leanController.dispose();
     _doubleTap?.cancel();
     super.dispose();
@@ -559,8 +561,10 @@ class _DiamondPercentSliderState extends State<DiamondPercentSlider>
     _angles
       ..begin = first ? target : _angle.value
       ..end = target;
+    // A CurvedAnimation listens to its parent until disposed.
+    _leanCurve?.dispose();
     _angle = _angles.animate(
-      CurvedAnimation(parent: _leanController, curve: curve),
+      _leanCurve = CurvedAnimation(parent: _leanController, curve: curve),
     );
     _leanController.duration = duration;
     if (!first) _leanController.forward(from: 0);
